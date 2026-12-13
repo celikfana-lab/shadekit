@@ -243,9 +243,9 @@ loads only the SD-2.1 VAE, scheduler and LPIPS (roughly 1 GB), while Nightshade
 and Glaze research load SD-1.5 (~4 GB) and optionally BLIP/CLIP (~1.6 GB).
 Warnings about `torchao`, `torch_dtype`, `pretrained`, or HF auth are harmless.
 
-The UI opens in **Easy mode (research only)**: upload, choose
-“protect my style” or “protect a concept”, choose Quick/Balanced/Strong, and
-press the button. All technical controls are hidden. It shows the random
+The UI opens in **Easy mode (research only)**: upload, type what the artwork
+is in your own words, choose “protect my style” or “protect a concept”, choose
+Quick/Balanced/Strong, and press the button. All technical controls are hidden. It shows the random
 concept/style it will use and explains why in plain language. Switch Easy mode
 off for the advanced controls and the App-mode warnings.
 

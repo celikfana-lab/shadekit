@@ -234,7 +234,7 @@ class ShadePipeline:
             })
         return ShadeResult(
             image=out,
-            concept=None,
+            concept=source_concept,
             target=target,
             alt_text="",
             steps=cfg.steps,
