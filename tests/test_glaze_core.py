@@ -62,7 +62,7 @@ class TestGlazeAppOptimizer(unittest.TestCase):
         out = opt.optimize(src)
         self.assertEqual(tuple(out.shape), (1, 3, 512, 512))
         self.assertTrue(torch.isfinite(out).all())
-        self.assertLessEqual((out - src).abs().max().item(), 0.02 * 1.3 + 1e-4)
+        self.assertLessEqual((out - src).abs().max().item(), 0.02 + 1e-4)
 
     def test_pipeline_app_needs_no_target(self):
         cfg = ShadeConfig(family="glaze", glaze_mode="app", steps=1, lr=0.01,

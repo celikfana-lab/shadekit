@@ -19,12 +19,12 @@ def _dtype(name: str) -> torch.dtype:
     }[name.lower()]
 
 
-def _load_lpips(lpips_checkpoint: str | None, device: str, torch_dtype: torch.dtype):
+def _load_lpips(lpips_checkpoint: str | None, device: str, torch_dtype: torch.dtype, net: str = "alex"):
     import lpips
     if lpips_checkpoint:
         from .checkpoints import load_lpips_checkpoint
         return load_lpips_checkpoint(lpips_checkpoint, device=device, dtype=torch_dtype)
-    fn = lpips.LPIPS(net="alex").to(device)
+    fn = lpips.LPIPS(net=net).to(device)
     if torch_dtype != torch.float32:
         fn = fn.to(torch_dtype)
     fn.eval()
@@ -138,7 +138,9 @@ def load_glaze_app_models(
             )
     vae.to(device).eval()
     vae.requires_grad_(False)
-    lpips_fn = _load_lpips(lpips_checkpoint, device, torch_dtype)
+    # The shipped Glaze lpips_fn.p is a VGG16 LPIPS model.  Use that as the
+    # default; pass --lpips-checkpoint for the app's exact pickled critic.
+    lpips_fn = _load_lpips(lpips_checkpoint, device, torch_dtype, net="vgg")
     return None, vae, lpips_fn, scheduler
 
 

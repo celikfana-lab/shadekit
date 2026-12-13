@@ -139,6 +139,12 @@ def launch(
         auto.disabled = family == "glaze" and variant == "app"
         target.disabled = family == "glaze" and variant == "app"
         target.description = "Target style" if family == "glaze" and variant == "research" else "Target concept"
+        if family == "glaze" and variant == "app":
+            label_note.value = "<small>Glaze 2.2 app is <b>untargeted</b>; the target/concept fields are ignored.</small>"
+        elif family == "glaze" and variant == "research":
+            label_note.value = "<small><b>Target style</b> is a style prompt, e.g. <i>an oil painting by Van Gogh</i>. Auto style selection needs CLIP.</small>"
+        else:
+            label_note.value = "<small><b>Concept</b> is what the image is; <b>Target</b> is what the poison points to. ALT uses the source tag, falling back to the target.</small>"
         target_mode.disabled = variant != "app" or family == "glaze"
         mask.disabled = variant != "app" or family == "glaze"
         optimizer.disabled = variant != "app"

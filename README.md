@@ -55,6 +55,8 @@ style-transferred target and matches its latent, which is the paper's design.
 - full-resolution compositing
 - EXIF-preserving output + ALT-text sidecar
 - optional app CLIP/BLIP and `lpips_fn.p` loading from a local asset folder
+- Glaze app mode defaults to the VGG16 LPIPS net used by the shipped app; pass
+  `--lpips-checkpoint` for the exact pickled critic
 - asset ZIP ingest and manifest download
 - BYOK decryption for a user-supplied `full_asset3.p`
 - Glaze 2.2 app mode: untargeted VAE round-trip at t=50, exact recovered presets

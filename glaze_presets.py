@@ -49,6 +49,7 @@ def glaze_app_config(level: str = "DEFAULT", render_quality: int = 1) -> ShadeCo
         mask=False,
         target_mode="none",
         penalty=0.0,
+        clamp_factor=1.0,
         glaze_eot_size=512,
     )
 
@@ -74,5 +75,6 @@ def glaze_research_config(lr: float = 0.01) -> ShadeConfig:
         target_mode="img2img",
         target_steps=30,
         target_strength=0.8,
+        clamp_factor=1.0,
         glaze_eot_size=512,
     )

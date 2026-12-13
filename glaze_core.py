@@ -26,7 +26,9 @@ class GlazeAppOptimizer:
         self.device = str(next(vae.parameters()).device)
         self.dtype = next(vae.parameters()).dtype
         self.eot_size = config.glaze_eot_size
-        if self.device.startswith("cuda") and torch.cuda.is_available():
+        if self.device == "cpu":
+            self.eot_size = 256
+        elif self.device.startswith("cuda") and torch.cuda.is_available():
             total_mb = torch.cuda.get_device_properties(0).total_memory / 1048576
             if total_mb < 6500:
                 self.eot_size = 256
@@ -133,8 +135,8 @@ class GlazeAppOptimizer:
                 raise RuntimeError("Glaze optimisation diverged (non-finite gradient); try a lower lr")
             with torch.no_grad():
                 modifier = (modifier - torch.sign(total_grad) * step_size).clamp(
-                    -cfg.lpips_budget * cfg.clamp_factor,
-                    cfg.lpips_budget * cfg.clamp_factor,
+                    -cfg.lpips_budget,
+                    cfg.lpips_budget,
                 )
             modifier.requires_grad_(True)
 
