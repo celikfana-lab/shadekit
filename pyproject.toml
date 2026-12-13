@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shadekit"
+version = "0.1.0"
+description = "Clean-room Nightshade-style image protection (SD-1.5 latent + LPIPS)"
+requires-python = ">=3.10"
+dependencies = [
+  "torch",
+  "numpy",
+  "Pillow",
+  "requests",
+]
+
+[project.optional-dependencies]
+models = [
+  "diffusers>=0.20",
+  "transformers>=4.30",
+  "accelerate>=0.20",
+  "lpips>=0.1.4",
+  "nltk>=3.8",
+  "cryptography>=41",
+  "torchvision",
+]
+
+[project.scripts]
+shadekit = "shadekit.cli:main"
+
+[tool.setuptools]
+packages = ["shadekit"]
+
+[tool.setuptools.package-data]
+shadekit = ["tests/*.py", "manifests/*.json"]

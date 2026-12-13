@@ -1,0 +1,186 @@
+# shadekit
+
+Clean-room, library-first implementation of the Nightshade-style latent-space
+image perturbation described in [arXiv:2310.13828](https://arxiv.org/abs/2310.13828).
+
+`shadekit` is **not** affiliated with the University of Chicago, and it does
+**not** bundle or redistribute the Nightshade app, its models, or its encrypted
+target table. It implements the published method independently.
+
+## What it does
+
+Given an image, `shadekit` optimises a small perturbation so that the image's
+SD-1.5 VAE latent moves toward a target concept while staying visually close
+under an LPIPS budget. The result is an image intended to be less useful as
+training data for a text-to-image model.
+
+```text
+image -> BLIP caption -> NLTK nouns -> CLIP concept
+      -> CLIP-neighbour target (optional table)
+      -> SD-1.5 img2img target
+      -> VAE-latent + LPIPS PGD/Adam optimisation
+      -> full-resolution output + ALT sidecar
+```
+
+## Features
+
+- BLIP caption → NLTK POS filter → CLIP concept ranking
+- CLIP-neighbour target selection (ranks 5–10, deterministic seed)
+- optional source→target table, including 178×512 embeddings
+- SD-1.5 **img2img** (app-style) or **txt2img** (paper-style) target
+- PGD (default) and Adam optimisers
+- exact app presets: `LOW`/`DEFAULT`/`HIGH` × render quality 0–3
+- target-difference mask with 5%/30% fallback
+- torchvision resize round-trip for non-square images
+- full-resolution compositing
+- EXIF-preserving output + ALT-text sidecar
+- optional app CLIP/BLIP and `lpips_fn.p` loading from a local asset folder
+- asset ZIP ingest and manifest download
+- BYOK decryption for a user-supplied `full_asset3.p`
+- rate-limited Danbooru test-image fetcher (bring your own user agent)
+
+## Install
+
+```bash
+git clone https://github.com/celikfana-lab/shadekit
+cd shadekit
+pip install -e '.[models]'
+python -c "import nltk; nltk.download('averaged_perceptron_tagger_eng')"
+```
+
+For the app’s exact CLIP pickle, also install OpenAI CLIP:
+
+```bash
+pip install git+https://github.com/openai/CLIP.git
+```
+
+## Quick start
+
+```python
+from PIL import Image
+from shadekit import ShadeConfig
+from shadekit.models import load_analyzers, load_models
+from shadekit.pipeline import ShadePipeline
+
+pipe, vae, lpips_fn = load_models(device="cuda", dtype="float16")
+analyzers = load_analyzers(device="cuda")  # HF BLIP + CLIP
+cfg = ShadeConfig()                        # app DEFAULT, 100 steps
+app = ShadePipeline(pipe, vae, lpips_fn, cfg, analyzers=analyzers)
+
+img = Image.open("my-art.png").convert("RGB")
+result = app.shade_file("my-art.png", "my-art-protected.png")
+print(result.concept, result.target)
+print(result.alt_text)
+```
+
+`shade_file` copies EXIF, normalises orientation, and writes
+`my-art-protected.png.txt` with the suggested ALT tag.
+
+## CLI
+
+```bash
+# app default
+shadekit shade my-art.png --target cat --out protected.png
+
+# app presets
+shadekit shade my-art.png --target cat --preset DEFAULT --render-quality 0
+shadekit shade my-art.png --target cat --preset HIGH --render-quality 3
+
+# paper-style run
+shadekit shade my-art.png --target cat \
+  --optimizer adam --steps 500 --lr 0.01 \
+  --target-mode txt2img --no-mask
+
+# auto concept + target
+shadekit shade my-art.png --auto --preset DEFAULT
+```
+
+## Presets
+
+| Level | LPIPS | lr |
+|---|---:|---:|
+| LOW | 0.035 | 0.03 |
+| DEFAULT | 0.07 | 0.10 |
+| HIGH | 0.12 | 0.20 |
+
+| Render quality | eot | steps | penalty |
+|---:|---:|---:|---:|
+| 0 | 1 | 100 | 1000 |
+| 1 | 2 | 150 | 500 |
+| 2 | 3 | 300 | 500 |
+| 3 | 6 | 500 | 800 |
+
+`HIGH` adds 200 steps. The fresh-app default is `DEFAULT` + quality 0:
+100 steps, eot 1, penalty 1000.
+
+## Assets
+
+`shadekit` can use a local folder instead of downloading models:
+
+```bash
+shadekit assets install --zip my-assets.zip --dest assets
+shadekit assets list --dest assets
+shadekit shade my-art.png --target cat --assets assets \
+  --lpips-checkpoint assets/lpips_fn.p
+```
+
+Only known model files and `base/` directories are copied; executables and DLLs
+are skipped.
+
+A manifest download is also supported:
+
+```bash
+shadekit assets download --manifest my-manifest.json --dest assets
+```
+
+You supply the manifest. The repository intentionally does not ship links to
+proprietary Nightshade assets.
+
+### BYOK
+
+If you have the Fernet key for a `full_asset3.p` you are allowed to use:
+
+```bash
+export SHADEKIT_ASSET_KEY='...'
+shadekit assets decrypt --asset assets/full_asset3.p --out assets/full_asset3.json
+shadekit shade my-art.png --auto --target-table assets/full_asset3.json
+```
+
+or `--key-file`. The key is never logged or written. Unpickling is restricted to
+basic values plus NumPy array reconstruction, but it is still a pickle — only
+use files you trust.
+
+## Tests
+
+```bash
+python -m unittest discover -s shadekit/tests -v
+```
+
+The tests use a fake VAE and fake LPIPS so they run on CPU without SD-1.5. They
+cover shapes, target-latent caching, EOT batching, mask fallbacks, EXIF/ALT,
+presets, Adam, the CLIP rank rule, 178×512 embeddings, and asset ingest.
+
+## Limitations
+
+- No end-to-end poison benchmark is included. “Effective” is an empirical
+  claim that requires training runs, not a property of the code.
+- The default HF BLIP/CLIP are not the app’s exact pickles; exact loading is
+  opt-in from `--assets`.
+- TPU is not supported. The per-image loop is latency-bound; use a CUDA GPU.
+- This is a research/educational tool. Use it on images you own or are allowed
+  to modify, and check the law and platform terms where you live.
+
+## Citation
+
+```bibtex
+@inproceedings{shan2024nightshade,
+  title={Nightshade: Prompt-Specific Poisoning Attacks on Text-to-Image Generative Models},
+  author={Shan, Shawn and Ding, Wenxin and Passananti, Josephine and Wu, Stanley and Zheng, Haitao and Zhao, Ben Y.},
+  booktitle={IEEE Symposium on Security and Privacy},
+  year={2024}
+}
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
