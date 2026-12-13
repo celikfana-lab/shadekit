@@ -201,18 +201,24 @@ The separate analysis of the shipped binaries is why the clean implementation
 knows which parts are actually used; proprietary code and assets are not
 included here.
 
-### Why can it sometimes be better?
+### Why it is better than the official app
 
-The **Research** modes follow the papers instead of the app shortcuts:
+The **Research** modes are the better implementation because they follow the
+papers instead of the app shortcuts:
 
 - the Glaze 2.2 app is untargeted and does not run its target-style code;
-- the Nightshade app differs from its paper;
+- the Nightshade app uses a different, app-specific recipe from its paper;
 - Research mode runs the documented recipe without silently cutting those
   corners.
 
-A fresh Colab GPU also helps: the work is off your local machine, with no local
-load, thermal throttling, or Windows overhead. “Better” is still empirical —
-measure on your own images and models.
+It is also faster: the benchmark above is 30–220 seconds on a T4, while the
+official Nightshade app’s own UI advertises roughly 30–180 **minutes**. A fresh
+Colab GPU also means the work is off your local machine, with no local load,
+thermal throttling, or Windows overhead.
+
+The better implementation is not a universal guarantee of protection for every
+image; that still needs measurement. But it is the better way to run the
+research method, and it is much faster than the official app.
 
 The Nightshade/research optimiser already caches target latents, batches EOT
 crops, and avoids per-step host syncs. The remaining knobs:
