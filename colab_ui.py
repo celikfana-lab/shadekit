@@ -107,6 +107,7 @@ def launch(
     budget = W.FloatSlider(value=0.022, min=0.01, max=0.20, step=0.001, description="LPIPS budget", readout_format=".3f")
     lr = W.FloatSlider(value=0.01, min=0.0001, max=0.2, step=0.001, description="Learning rate", readout_format=".3f")
     mask = W.Checkbox(value=False, description="Target mask")
+    see_think = W.Checkbox(value=False, description="See it think (single image)")
     debug = W.Checkbox(value=False, description="Debug logs")
     fast = W.Checkbox(value=False, description="Fast mode (approx.)")
     slicing = W.Checkbox(value=True, description="Memory slicing")
@@ -125,6 +126,7 @@ def launch(
     before = W.Image(width=320)
     after = W.Image(width=320)
     preview = W.HBox([W.VBox([W.HTML("<b>Original</b>"), before]), W.VBox([W.HTML("<b>Protected</b>"), after])])
+    think_out = W.Output()
 
 
     zip_upload = W.FileUpload(accept=".zip", multiple=False, description="Upload ZIP")
@@ -203,10 +205,20 @@ def launch(
     rq.observe(apply_app_defaults, names="value")
     method.observe(on_method, names="value")
 
-    def png_bytes(path):
+    def pil_png_bytes(image):
         buf = io.BytesIO()
-        Image.open(path).convert("RGB").save(buf, format="PNG")
+        image.convert("RGB").save(buf, format="PNG")
         return buf.getvalue()
+
+    def png_bytes(path):
+        return pil_png_bytes(Image.open(path))
+
+    def show_think(visuals):
+        with think_out:
+            think_out.clear_output()
+            for title, image in visuals.items():
+                display(W.HTML(f"<div style='margin:10px 0 4px;color:#333'><b>{title}</b></div>"))
+                display(W.Image(value=pil_png_bytes(image), width=340))
 
     def current_upload():
         if not upload.value:
@@ -328,6 +340,8 @@ def launch(
         total.value = ""
         with out:
             out.clear_output()
+        with think_out:
+            think_out.clear_output()
         try:
             path = current_upload()
             if path is None:
@@ -355,6 +369,7 @@ def launch(
                             target=None if (use_auto or glaze_app) else target.value.strip(),
                             source_concept=source.value.strip() or None,
                             auto=use_auto,
+                            visualize=bool(see_think.value),
                         )
                     holder["result"] = res
                     holder["log"] = buf.getvalue()
@@ -380,6 +395,8 @@ def launch(
                 return
 
             res = holder["result"]
+            if see_think.value:
+                show_think(res.visuals)
             before.value = png_bytes(path)
             after.value = out_path.read_bytes()
             last["path"] = out_path
@@ -520,8 +537,8 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, slicing, slicing_help, debug, run, download])
-    right = W.VBox([status, elapsed, total, preview, out])
+    left = W.VBox([upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, fast, slicing, slicing_help, debug, run, download])
+    right = W.VBox([status, elapsed, total, preview, think_out, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
     tabs = W.Tab(children=[single_tab, bulk_tab])

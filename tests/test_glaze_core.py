@@ -68,10 +68,12 @@ class TestGlazeAppOptimizer(unittest.TestCase):
         cfg = ShadeConfig(family="glaze", glaze_mode="app", steps=1, lr=0.01,
                           lpips_budget=0.02, eot=1, size=64, seed=1)
         app = ShadePipeline(None, FakeVAE(), FakeLPIPS(), cfg, scheduler=FakeScheduler())
-        res = app.shade_with_info(Image.new("RGB", (64, 64), "red"), target=None, auto=True)
+        res = app.shade_with_info(Image.new("RGB", (64, 64), "red"), target=None, auto=True, visualize=True)
         self.assertEqual(tuple(res.image.size), (64, 64))
         self.assertIn("untargeted", res.target)
         self.assertIsNone(res.concept)
+        self.assertIn("Perturbation", " ".join(res.visuals))
+        self.assertEqual(len(res.visuals), 3)
 
     def test_pipeline_research_uses_style_target(self):
         cfg = ShadeConfig(family="glaze", glaze_mode="research", steps=1, lr=0.01,
@@ -81,10 +83,13 @@ class TestGlazeAppOptimizer(unittest.TestCase):
             Image.new("RGB", (64, 64), "red"),
             target="an oil painting by Van Gogh",
             auto=False,
+            visualize=True,
         )
         self.assertEqual(tuple(res.image.size), (64, 64))
         self.assertIn("Van Gogh", res.target)
         self.assertIsNone(res.concept)
+        self.assertIn("Style target", " ".join(res.visuals))
+        self.assertEqual(len(res.visuals), 4)
 
 
 if __name__ == "__main__":

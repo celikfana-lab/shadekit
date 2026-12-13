@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Optional, Tuple
 
 from PIL import Image
@@ -12,6 +12,7 @@ from .core import (
     composite_full_resolution,
     fit_short_side,
     image_to_tensor,
+    perturbation_preview,
 )
 from .glaze_core import GlazeAppOptimizer
 from .metadata import alt_text_for, load_rgb_with_exif, save_protected
@@ -26,6 +27,7 @@ class ShadeResult:
     target: str
     alt_text: str
     steps: int
+    visuals: dict[str, Image.Image] = field(default_factory=dict)
 
 
 class ShadePipeline:
@@ -86,7 +88,7 @@ class ShadePipeline:
             candidate_embs=candidate_embs,
         )
 
-    def _shade_glaze_app(self, image: Image.Image, steps: int | None = None) -> ShadeResult:
+    def _shade_glaze_app(self, image: Image.Image, steps: int | None = None, visualize: bool = False) -> ShadeResult:
         cfg = replace(self.config, steps=steps) if steps is not None else self.config
         small = fit_short_side(image, cfg.size)
         source_t = image_to_tensor(small, self.device, self.dtype)
@@ -98,12 +100,20 @@ class ShadePipeline:
         opt = GlazeAppOptimizer(self.vae, scheduler, self.lpips_fn, cfg)
         adv = opt.optimize(source_t, full_size=(image.height, image.width))
         out = composite_full_resolution(image, source_t, adv)
+        visuals = {}
+        if visualize:
+            visuals = {
+                "Original — resized for processing": small,
+                "Perturbation — the invisible change being added (amplified 8×; gray = no change)": perturbation_preview(source_t, adv),
+                "Protected output — what gets saved": out,
+            }
         return ShadeResult(
             image=out,
             concept=None,
             target="untargeted (Glaze 2.2 app)",
             alt_text="",
             steps=cfg.steps,
+            visuals=visuals,
         )
 
     def _shade_glaze_research(
@@ -114,6 +124,7 @@ class ShadePipeline:
         prompt: str | None = None,
         auto: bool = True,
         steps: int | None = None,
+        visualize: bool = False,
     ) -> ShadeResult:
         cfg = replace(self.config, steps=steps) if steps is not None else self.config
         small = fit_short_side(image, cfg.size)
@@ -148,12 +159,21 @@ class ShadePipeline:
         opt = LatentOptimizer(self.vae, self.lpips_fn, cfg)
         adv = opt.optimize(source_t, target_t, full_size=(image.height, image.width))
         out = composite_full_resolution(image, source_t, adv)
+        visuals = {}
+        if visualize:
+            visuals = {
+                "Original — resized for processing": small,
+                "Style target — what the research mode is trying to move toward": target_img,
+                "Perturbation — the invisible change being added (amplified 8×; gray = no change)": perturbation_preview(source_t, adv),
+                "Protected output — what gets saved": out,
+            }
         return ShadeResult(
             image=out,
             concept=None,
             target=target,
             alt_text="",
             steps=cfg.steps,
+            visuals=visuals,
         )
 
     def shade_with_info(
@@ -165,10 +185,11 @@ class ShadePipeline:
         prompt: str | None = None,
         auto: bool = True,
         steps: int | None = None,
+        visualize: bool = False,
     ) -> ShadeResult:
         if self.config.family == "glaze":
             if self.config.glaze_mode == "app":
-                return self._shade_glaze_app(image, steps)
+                return self._shade_glaze_app(image, steps, visualize=visualize)
             return self._shade_glaze_research(
                 image,
                 target=target,
@@ -176,6 +197,7 @@ class ShadePipeline:
                 prompt=prompt,
                 auto=auto,
                 steps=steps,
+                visualize=visualize,
             )
         small = fit_short_side(image, self.config.size)
         concept = source_concept
@@ -212,12 +234,21 @@ class ShadePipeline:
         opt = LatentOptimizer(self.vae, self.lpips_fn, cfg)
         adv = opt.optimize(source_t, target_t, full_size=(image.height, image.width))
         out = composite_full_resolution(image, source_t, adv)
+        visuals = {}
+        if visualize:
+            visuals = {
+                "Original — resized for processing": small,
+                "Target image — what this mode is trying to move toward": target_img,
+                "Perturbation — the invisible change being added (amplified 8×; gray = no change)": perturbation_preview(source_t, adv),
+                "Protected output — what gets saved": out,
+            }
         return ShadeResult(
             image=out,
             concept=concept,
             target=target,
             alt_text=alt_text_for(concept or "", target),
             steps=cfg.steps,
+            visuals=visuals,
         )
 
     def shade(

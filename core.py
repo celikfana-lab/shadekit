@@ -76,6 +76,20 @@ def composite_full_resolution(full_img: Image.Image, source: torch.Tensor, adv: 
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 
+def perturbation_preview(source: torch.Tensor, adv: torch.Tensor, gain: float = 8.0) -> Image.Image:
+    """Visualise the invisible perturbation as a signed, amplified RGB image.
+
+    Gray is no change; coloured pixels are the added/removed signal.  This is
+    for the UI only; it does not alter the optimization.
+    """
+    delta = (adv.float() - source.float())
+    vis = (delta * gain * 0.5 + 0.5).clamp(0, 1)
+    if vis.dim() == 4:
+        vis = vis[0]
+    arr = (vis.permute(1, 2, 0).detach().cpu().numpy() * 255.0).round().astype(np.uint8)
+    return Image.fromarray(arr)
+
+
 def apply_target_mask(source: torch.Tensor, target: torch.Tensor, cfg) -> torch.Tensor:
     """Keep the target only where it differs from the source.
 
