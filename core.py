@@ -54,7 +54,7 @@ def image_to_tensor(img: Image.Image, device: str = "cpu", dtype: torch.dtype = 
 
 
 def tensor_to_image(t: torch.Tensor) -> Image.Image:
-    t = t.detach().float().clamp(-1, 1)
+    t = torch.nan_to_num(t.detach().float(), nan=0.0, posinf=1.0, neginf=-1.0).clamp(-1, 1)
     if t.dim() == 4:
         t = t[0]
     arr = ((t.cpu().numpy().transpose(1, 2, 0) + 1.0) * 127.5).round()
@@ -176,12 +176,15 @@ class LatentOptimizer:
             torch.manual_seed(cfg.seed)
 
         eot = 1 if self._r_range == 0 else max(1, cfg.eot)
-        modifier = torch.zeros_like(source, requires_grad=True)
         base = source
-        budget = cfg.lpips_budget
         opt_name = cfg.optimizer.lower()
         if opt_name not in ("pgd", "adam"):
             raise ValueError(f"unknown optimizer: {cfg.optimizer}")
+        # Adam state in fp16 is numerically unstable (eps underflows, moments
+        # overflow); keep a float32 master perturbation.
+        mod_dtype = torch.float32 if opt_name == "adam" else source.dtype
+        modifier = torch.zeros_like(source, dtype=mod_dtype, requires_grad=True)
+        budget = cfg.lpips_budget
         adam = None
         if opt_name == "adam":
             adam = torch.optim.Adam(
@@ -193,7 +196,7 @@ class LatentOptimizer:
             offsets = [random.randrange(self._r_range) for _ in range(eot)] if self._r_range else [0] * eot
 
             tgt = torch.cat([self._target_latent(target, off) for off in offsets], dim=0)
-            adv_full = torch.clamp(modifier + base, -1, 1)
+            adv_full = torch.clamp(modifier.to(base.dtype) + base, -1, 1)
             adv_for_latent = adv_full
             if full_size is not None:
                 if _TVResize is not None:
@@ -213,6 +216,8 @@ class LatentOptimizer:
                 lp = lp[0]
             pen = torch.relu(lp - budget).sum() * cfg.penalty
             total = latent_loss + pen
+            if adam is not None and not bool(torch.isfinite(total).all()):
+                raise RuntimeError("optimisation diverged (non-finite loss); try a lower lr")
 
             if adam is not None:
                 adam.zero_grad(set_to_none=True)
@@ -234,4 +239,4 @@ class LatentOptimizer:
                 print(f"step {i:4d}  latent={latent_loss.item():.4f}  lpips={lp.mean().item():.4f}")
 
         with torch.no_grad():
-            return torch.clamp(modifier + base, -1, 1)
+            return torch.clamp(modifier.to(base.dtype) + base, -1, 1)

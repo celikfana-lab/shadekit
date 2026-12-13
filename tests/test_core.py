@@ -44,6 +44,16 @@ class TestOptimizer(unittest.TestCase):
         # 1 target encode + one adversarial encode per step (eot forced to 1)
         self.assertEqual(vae.calls, 1 + 3)
 
+    def test_adam_half_input_is_finite(self):
+        vae = FakeVAE()
+        cfg = ShadeConfig(steps=2, optimizer="adam")
+        opt = LatentOptimizer(vae, FakeLPIPS(), cfg)
+        src = torch.randn(1, 3, 512, 512).half()
+        tgt = torch.randn(1, 3, 512, 512).half()
+        out = opt.optimize(src, tgt)
+        self.assertTrue(torch.isfinite(out).all())
+        self.assertEqual(out.dtype, torch.float16)
+
     def test_adam_runs(self):
         vae = FakeVAE()
         cfg = ShadeConfig(steps=2, optimizer="adam")
