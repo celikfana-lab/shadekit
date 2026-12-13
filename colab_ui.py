@@ -387,16 +387,40 @@ def launch(
         return pil_png_bytes(Image.open(path))
 
     def scroll_to_latest():
+        script = """
+            (function () {
+                function snap(el) {
+                    try { el.scrollLeft = el.scrollWidth; } catch (e) {}
+                    try { el.scrollTop = 0; } catch (e) {}
+                }
+                function scan(root) {
+                    if (!root) return;
+                    try {
+                        root.querySelectorAll('.shade-think-row').forEach(function (el) {
+                            snap(el);
+                            el.querySelectorAll('*').forEach(function (child) {
+                                if (child.scrollWidth > child.clientWidth + 4) snap(child);
+                            });
+                        });
+                        root.querySelectorAll('*').forEach(function (el) {
+                            if (el.shadowRoot) scan(el.shadowRoot);
+                        });
+                    } catch (e) {}
+                }
+                function run() { scan(document); }
+                run();
+                setTimeout(run, 250);
+                setTimeout(run, 1000);
+            })();
+        """
         try:
-            display(Javascript("""
-                setTimeout(function () {
-                    document.querySelectorAll('.shade-think-row').forEach(function (el) {
-                        el.scrollLeft = el.scrollWidth;
-                    });
-                }, 60);
-            """))
+            from google.colab import output as colab_output
+            colab_output.eval_js(script)
         except Exception:
-            pass
+            try:
+                display(Javascript(script))
+            except Exception:
+                pass
 
     def add_card(title, image):
         card = W.VBox(
