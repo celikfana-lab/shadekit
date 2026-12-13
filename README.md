@@ -45,7 +45,7 @@ design; see [docs/glaze-app-vs-research.md](docs/glaze-app-vs-research.md).
 
 ## Methods at a glance
 
-> **Status:** v0.2.0, 40 CPU tests passing. Glaze app mode is a clean-room
+> **Status:** v0.2.0, 41 CPU tests passing. Glaze app mode is a clean-room
 > reimplementation, not a byte-identical port. Real T4/P100/Colab execution is
 > still unverified. See [Limitations](#limitations-and-known-gaps).
 
@@ -465,7 +465,7 @@ python -m unittest discover -s shadekit/tests -v
 ```
 
 The tests use fake VAE/LPIPS/scheduler objects so they run on CPU without
-SD-1.5. There are 40 tests covering shapes, target-latent caching, EOT batching,
+SD-1.5. There are 41 tests covering shapes, target-latent caching, EOT batching,
 mask fallbacks, EXIF/ALT, Nightshade and Glaze presets, Adam, the Glaze app
 round-trip budget, both Glaze pipeline branches, the CLIP rank rule, 178×512
 embeddings, and asset ingest.

@@ -22,6 +22,28 @@ def tpu_available() -> bool:
             return False
 
 
+def patch_group_norm() -> None:
+    """Make nn.GroupNorm accept TorchTPU's channels-last activations.
+
+    TorchTPU can hand a [N, C, H, W] tensor with channels-last strides to
+    group_norm; the native op then tries to view it as [N, groups, -1] and
+    raises.  A contiguous NCHW copy before the op is cheap compared with the
+    VAE and avoids the crash.
+    """
+    import torch.nn.functional as F
+
+    current = F.group_norm
+    if getattr(current, "_shadekit_tpu_patch", False):
+        return
+    original = current
+
+    def group_norm(input, num_groups, weight=None, bias=None, eps=1e-5):
+        return original(input.contiguous(), num_groups, weight, bias, eps)
+
+    group_norm._shadekit_tpu_patch = True
+    F.group_norm = group_norm
+
+
 def resolve_device(device: Any):
     """Resolve 'tpu', 'v5e', etc. to the native TorchTPU device.
 
@@ -37,6 +59,7 @@ def resolve_device(device: Any):
                 "TorchTPU is not installed. Install torch_tpu on the TPU VM, e.g. "
                 "pip install torch_tpu --extra-index-url https://download.pytorch.org/whl/cpu"
             ) from exc
+        patch_group_norm()
         return torch.device("tpu")
     return device
 

@@ -4,7 +4,7 @@ import unittest
 
 import torch
 
-from shadekit.tpu import is_tpu, make_generator, resolve_device
+from shadekit.tpu import is_tpu, make_generator, patch_group_norm, resolve_device
 
 
 class TestTPUHelpers(unittest.TestCase):
@@ -15,6 +15,12 @@ class TestTPUHelpers(unittest.TestCase):
     def test_cpu_passthrough(self):
         self.assertEqual(resolve_device("cpu"), "cpu")
         self.assertIsNotNone(make_generator("cpu", 1))
+
+    def test_group_norm_accepts_channels_last(self):
+        patch_group_norm()
+        x = torch.randn(1, 32, 8, 8).to(memory_format=torch.channels_last)
+        out = torch.nn.functional.group_norm(x, 4)
+        self.assertEqual(tuple(out.shape), (1, 32, 8, 8))
 
     def test_tpu_device_is_native(self):
         try:
