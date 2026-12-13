@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Optional, Tuple
 
+import torch
 from PIL import Image
 
 from .concepts import choose_target, detect_source_concept
@@ -13,6 +14,7 @@ from .core import (
     fit_short_side,
     image_to_tensor,
     perturbation_preview,
+    perturbation_stats,
     tensor_to_image,
 )
 from .glaze_core import GlazeAppOptimizer
@@ -45,7 +47,7 @@ def _diffusion_callback(progress):
     return cb
 
 
-def _step_callback(progress, label: str):
+def _step_callback(progress, label: str, source: torch.Tensor):
     if progress is None:
         return None
 
@@ -54,6 +56,8 @@ def _step_callback(progress, label: str):
             "phase": "step",
             "title": f"{label} — step {step} of {total}",
             "image": tensor_to_image(tensor),
+            "noise_image": perturbation_preview(source, tensor),
+            "noise_stats": perturbation_stats(source, tensor),
         })
 
     return cb
@@ -133,7 +137,7 @@ class ShadePipeline:
         adv = opt.optimize(
             source_t,
             full_size=(image.height, image.width),
-            on_step=_step_callback(progress, "Adding the invisible protective texture"),
+            on_step=_step_callback(progress, "Adding the invisible protective texture", source_t),
         )
         out = composite_full_resolution(image, source_t, adv)
         visuals = {}
@@ -203,7 +207,7 @@ class ShadePipeline:
         opt = LatentOptimizer(self.vae, self.lpips_fn, cfg)
         adv = opt.optimize(
             source_t, target_t, full_size=(image.height, image.width),
-            on_step=_step_callback(progress, "Matching the artwork to the style target"),
+            on_step=_step_callback(progress, "Matching the artwork to the style target", source_t),
         )
         out = composite_full_resolution(image, source_t, adv)
         visuals = {}
@@ -292,7 +296,7 @@ class ShadePipeline:
         opt = LatentOptimizer(self.vae, self.lpips_fn, cfg)
         adv = opt.optimize(
             source_t, target_t, full_size=(image.height, image.width),
-            on_step=_step_callback(progress, "Optimising the protective perturbation"),
+            on_step=_step_callback(progress, "Optimising the protective perturbation", source_t),
         )
         out = composite_full_resolution(image, source_t, adv)
         visuals = {}

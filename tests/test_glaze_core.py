@@ -78,6 +78,8 @@ class TestGlazeAppOptimizer(unittest.TestCase):
         self.assertEqual(events[0]["phase"], "status")
         self.assertEqual(events[-1]["phase"], "final")
         self.assertIn("step", [e["phase"] for e in events])
+        self.assertTrue(any("noise_image" in e for e in events))
+        self.assertTrue(any("noise_stats" in e for e in events))
 
     def test_pipeline_research_uses_style_target(self):
         cfg = ShadeConfig(family="glaze", glaze_mode="research", steps=1, lr=0.01,

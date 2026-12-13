@@ -90,6 +90,16 @@ def perturbation_preview(source: torch.Tensor, adv: torch.Tensor, gain: float = 
     return Image.fromarray(arr)
 
 
+def perturbation_stats(source: torch.Tensor, adv: torch.Tensor) -> dict:
+    """Plain numbers for the UI's "what noise is being added?" panel."""
+    delta = (adv.float() - source.float()).abs()
+    return {
+        "max": float(delta.max().item()),
+        "rms": float(delta.pow(2).mean().sqrt().item()),
+        "fraction": float((delta.mean(dim=1) > (1.0 / 255.0)).float().mean().item()),
+    }
+
+
 def apply_target_mask(source: torch.Tensor, target: torch.Tensor, cfg) -> torch.Tensor:
     """Keep the target only where it differs from the source.
 

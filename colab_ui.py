@@ -33,7 +33,8 @@ def launch(
 
     display(W.HTML(
         "<style>"
-        ".widget-label, .widget-label-basic { color: #ffffff !important; }"
+        ".jupyter-widgets .widget-label, .jupyter-widgets .widget-label-basic, "
+        ".widget-label, .widget-label-basic, label.widget-label { color: #ffffff !important; }"
         ".widget-readout { color: #ffffff !important; }"
         ".widget-html-content { color: #ffffff; }"
         ".p-TabBar-tabLabel { color: #ffffff !important; }"
@@ -142,6 +143,13 @@ def launch(
         [],
         layout=W.Layout(width="100%", overflow="auto", flex_flow="row nowrap"),
     )
+    noise_title = W.HTML("")
+    noise_image = W.Image(width=240)
+    noise_info = W.HTML("")
+    noise_box = W.VBox(
+        [noise_title, noise_image, noise_info],
+        layout=W.Layout(display="none", width="100%"),
+    )
 
 
     zip_upload = W.FileUpload(accept=".zip", multiple=False, description="Upload ZIP")
@@ -232,7 +240,7 @@ def launch(
         card = W.VBox(
             [
                 W.Image(value=pil_png_bytes(image), width=160),
-                W.HTML(f"<div style='font-size:11px;color:#333;width:160px;line-height:1.2'>{title}</div>"),
+                W.HTML(f"<div style='font-size:11px;color:#ffffff;width:160px;line-height:1.2'>{title}</div>"),
             ],
             layout=W.Layout(width="180px", flex="0 0 auto"),
         )
@@ -264,6 +272,22 @@ def launch(
             )
         if title and event.get("image") is not None:
             add_card(title, event["image"])
+        if event.get("noise_image") is not None:
+            stats = event.get("noise_stats") or {}
+            noise_box.layout.display = ""
+            noise_title.value = (
+                "<div style='margin:10px 0 4px;color:#fff'><b>The noise being added "
+                "(exaggerated 8× so you can see it)</b></div>"
+            )
+            noise_image.value = pil_png_bytes(event["noise_image"])
+            noise_info.value = (
+                "<div style='font-size:12px;color:#fff;line-height:1.35'>"
+                "Gray means no change. Colour means signal being added or removed. "
+                f"Largest change: {stats.get('max', 0) * 127.5:.1f}/255 · "
+                f"average: {stats.get('rms', 0) * 127.5:.2f}/255 · "
+                f"touched: {stats.get('fraction', 0) * 100:.0f}% of pixels."
+                "</div>"
+            )
 
     def drain_events():
         while True:
@@ -395,6 +419,9 @@ def launch(
             out.clear_output()
         think_status.value = ""
         think_row.children = ()
+        noise_box.layout.display = "none"
+        noise_title.value = ""
+        noise_info.value = ""
         while not events.empty():
             try:
                 events.get_nowait()
@@ -602,8 +629,8 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, fast, slicing, slicing_help, debug, run, download])
-    right = W.VBox([status, elapsed, total, preview, think_status, think_row, out])
+    left = W.VBox([upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, fast, slicing, slicing_help, debug, run, download, think_status, think_row, noise_box])
+    right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
     tabs = W.Tab(children=[single_tab, bulk_tab])

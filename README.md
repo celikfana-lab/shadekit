@@ -239,9 +239,11 @@ The UI gives you:
 - method switch: Glaze app/research or Nightshade app/paper
 - intensity, render quality, optimizer, steps, LPIPS budget, mask (where relevant)
 - optional auto concept/target
-- **See it think**: a live horizontal storyboard with arrows (`image › image ›
-  image`) showing what the current mode is doing — diffusion denoising, target
-  image, optimisation steps, then the final protected output
+- **See it think**: a live horizontal storyboard under the download button,
+  with arrows (`image › image › image`), showing what the current mode is doing —
+  diffusion denoising, target image, optimisation steps, then the final output.
+  It also shows the actual perturbation as an exaggerated colour image, plus
+  plain-language amplitude/pixel-coverage numbers
 - a live elapsed timer and total shading time
 - **Bulk ZIP** tab: upload a ZIP of your art, watch the image progress bar (
   `3 / 40 images`), download a new ZIP
