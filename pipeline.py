@@ -148,7 +148,13 @@ class ShadePipeline:
                 "Protected output — what gets saved": out,
             }
         if progress:
-            progress({"phase": "final", "title": "Final protected image", "image": out})
+            progress({
+                "phase": "final",
+                "title": "Final protected image",
+                "image": out,
+                "noise_image": perturbation_preview(source_t, adv),
+                "noise_stats": perturbation_stats(source_t, adv),
+            })
         return ShadeResult(
             image=out,
             concept=None,
@@ -219,7 +225,13 @@ class ShadePipeline:
                 "Protected output — what gets saved": out,
             }
         if progress:
-            progress({"phase": "final", "title": "Final protected image", "image": out})
+            progress({
+                "phase": "final",
+                "title": "Final protected image",
+                "image": out,
+                "noise_image": perturbation_preview(source_t, adv),
+                "noise_stats": perturbation_stats(source_t, adv),
+            })
         return ShadeResult(
             image=out,
             concept=None,
@@ -308,7 +320,13 @@ class ShadePipeline:
                 "Protected output — what gets saved": out,
             }
         if progress:
-            progress({"phase": "final", "title": "Final protected image", "image": out})
+            progress({
+                "phase": "final",
+                "title": "Final protected image",
+                "image": out,
+                "noise_image": perturbation_preview(source_t, adv),
+                "noise_stats": perturbation_stats(source_t, adv),
+            })
         return ShadeResult(
             image=out,
             concept=concept,

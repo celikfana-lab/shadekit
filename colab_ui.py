@@ -267,7 +267,7 @@ def launch(
                 )
             )
         children.append(card)
-        think_row.children = tuple(children[-18:])
+        think_row.children = tuple(children)
         scroll_to_latest()
 
     def show_think(visuals):
