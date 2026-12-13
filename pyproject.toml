@@ -30,6 +30,7 @@ shadekit = "shadekit.cli:main"
 
 [tool.setuptools]
 packages = ["shadekit"]
+package-dir = {shadekit = "."}
 
 [tool.setuptools.package-data]
 shadekit = ["tests/*.py", "manifests/*.json"]
