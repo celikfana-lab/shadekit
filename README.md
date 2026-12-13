@@ -107,6 +107,8 @@ The UI gives you:
 - intensity, render quality, optimizer, steps, LPIPS budget, mask
 - optional auto concept/target
 - a live elapsed timer and total shading time
+- **Bulk ZIP** tab: upload a ZIP of your art, watch the image progress bar (
+  `3 / 40 images`), download a new ZIP
 - download link/button
 
 Models load on the first run; the timer counts only the shading step.
@@ -151,6 +153,27 @@ shadekit shade my-art.png --target cat \
 # auto concept + target
 shadekit shade my-art.png --auto --preset DEFAULT
 ```
+
+## Bulk ZIP
+
+CLI:
+
+```bash
+shadekit batch --zip my-art.zip --out protected.zip \
+  --target cat --preset DEFAULT
+```
+
+Output ZIP:
+
+```text
+protected/<original path>.png
+protected/<original path>.png.txt   # ALT tag
+shadekit-report.txt                 # OK/FAIL per image, concept, target
+```
+
+Non-images are ignored, path traversal is rejected, and one bad image does not
+stop the batch. The Colab UI has the same feature under the **Bulk ZIP** tab,
+with an `Images` progress bar and elapsed timer.
 
 ## Presets
 

@@ -57,6 +57,17 @@ def launch(
     after = W.Image(width=320)
     preview = W.HBox([W.VBox([W.HTML("<b>Original</b>"), before]), W.VBox([W.HTML("<b>Protected</b>"), after])])
 
+
+    zip_upload = W.FileUpload(accept=".zip", multiple=False, description="Upload ZIP")
+    bulk_run = W.Button(description="Shade ZIP", button_style="success", icon="file-archive")
+    bulk_download = W.Button(description="Download ZIP", disabled=True, icon="download")
+    bulk_progress = W.IntProgress(value=0, min=0, max=1, description="Images")
+    bulk_count = W.HTML("0 / 0 images")
+    bulk_timer = W.HTML("Elapsed: 0.0 s")
+    bulk_status = W.HTML("Upload a ZIP of images you own.")
+    bulk_out = W.Output()
+    bulk_last = {"path": None}
+
     def apply_app_defaults(*_):
         if mode.value != "app":
             return
@@ -101,6 +112,24 @@ def launch(
             item = upload.value[0]
             name, content = item["name"], item["content"]
         name = Path(name).name or "upload.png"
+        dest = Path("uploads")
+        dest.mkdir(exist_ok=True)
+        path = dest / name
+        path.write_bytes(bytes(content))
+        return path
+
+    def current_zip():
+        if not zip_upload.value:
+            return None
+        if isinstance(zip_upload.value, dict):
+            name, info = next(iter(zip_upload.value.items()))
+            content = info["content"] if isinstance(info, dict) else info
+        else:
+            item = zip_upload.value[0]
+            name, content = item["name"], item["content"]
+        name = Path(name).name or "art.zip"
+        if not name.lower().endswith(".zip"):
+            raise ValueError("upload a .zip file")
         dest = Path("uploads")
         dest.mkdir(exist_ok=True)
         path = dest / name
@@ -227,10 +256,121 @@ def launch(
         except Exception:
             display(FileLink(str(last["path"])))
 
+
+    def on_bulk_run(_):
+        from .batch import shade_zip
+        from .pipeline import ShadePipeline
+
+        bulk_run.disabled = True
+        bulk_download.disabled = True
+        bulk_progress.value = 0
+        bulk_progress.bar_style = "info"
+        bulk_count.value = "0 / 0 images"
+        bulk_timer.value = "Elapsed: 0.0 s"
+        with bulk_out:
+            bulk_out.clear_output()
+        try:
+            zip_path = current_zip()
+            if zip_path is None:
+                raise ValueError("upload a ZIP first")
+            use_auto = bool(auto.value)
+            if not use_auto and not target.value.strip():
+                raise ValueError("set a target concept, or enable auto")
+            ensure_models(use_auto)
+            cfg = build_config()
+            out_path = Path("outputs") / f"batch-{mode.value}-{int(time.time())}.zip"
+            out_path.parent.mkdir(exist_ok=True)
+            holder = {}
+            progress_state = {"idx": 0, "total": 0, "name": ""}
+
+            def cb(idx, total, name, elapsed_s):
+                progress_state.update(idx=idx, total=total, name=name)
+
+            def work():
+                try:
+                    app = ShadePipeline(
+                        state["pipe"], state["vae"], state["lpips"], cfg,
+                        analyzers=state["analyzers"],
+                    )
+                    buf = io.StringIO()
+                    with redirect_stdout(buf):
+                        res = shade_zip(
+                            app, str(zip_path), str(out_path),
+                            target=None if use_auto else target.value.strip(),
+                            auto=use_auto,
+                            progress=cb,
+                        )
+                    holder["result"] = res
+                    holder["log"] = buf.getvalue()
+                except Exception:
+                    holder["error"] = traceback.format_exc()
+
+            bulk_status.value = "Shading ZIP…"
+            t0 = time.time()
+            th = Thread(target=work, daemon=True)
+            th.start()
+            while th.is_alive():
+                p = progress_state
+                if p["total"]:
+                    bulk_progress.max = max(1, p["total"])
+                    bulk_progress.value = p["idx"]
+                    bulk_count.value = f"{p['idx']} / {p['total']} images"
+                bulk_timer.value = f"Elapsed: <b>{time.time() - t0:.1f} s</b>"
+                time.sleep(0.4)
+            th.join()
+            took = time.time() - t0
+            bulk_timer.value = f"Elapsed: <b>{took:.1f} s</b>"
+
+            if "error" in holder:
+                bulk_status.value = "<span style='color:#c00'><b>Error</b></span>"
+                with bulk_out:
+                    print(holder["error"])
+                return
+
+            res = holder["result"]
+            bulk_progress.value = res.processed
+            bulk_progress.max = max(1, res.total)
+            bulk_progress.bar_style = "success" if not res.failed else "warning"
+            bulk_count.value = f"{res.processed} / {res.total} images"
+            bulk_last["path"] = out_path
+            bulk_download.disabled = False
+            bulk_status.value = (
+                f"<span style='color:#080'><b>Done.</b></span> "
+                f"{res.processed}/{res.total} images in <b>{res.seconds:.1f} s</b>"
+                + (f" · {len(res.failed)} failed" if res.failed else "")
+            )
+            with bulk_out:
+                print(res.report)
+                display(FileLink(str(out_path), result_html_prefix="Download ZIP: "))
+        except Exception:
+            bulk_status.value = "<span style='color:#c00'><b>Error</b></span>"
+            with bulk_out:
+                print(traceback.format_exc())
+        finally:
+            bulk_run.disabled = False
+
+    def on_bulk_download(_):
+        if not bulk_last["path"]:
+            return
+        try:
+            from google.colab import files as colab_files
+
+            colab_files.download(str(bulk_last["path"]))
+        except Exception:
+            display(FileLink(str(bulk_last["path"])))
+
+    bulk_run.on_click(on_bulk_run)
+    bulk_download.on_click(on_bulk_download)
+
     run.on_click(on_run)
     download.on_click(on_download)
 
     left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, mask, run, download])
     right = W.VBox([status, elapsed, total, preview, out])
-    display(title, W.HBox([left, right]))
+    single_tab = W.HBox([left, right])
+    bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
+    tabs = W.Tab(children=[single_tab, bulk_tab])
+    tabs.set_title(0, "Single image")
+    tabs.set_title(1, "Bulk ZIP")
+    display(title, tabs)
     on_mode()

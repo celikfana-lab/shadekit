@@ -40,6 +40,21 @@ def build_parser() -> argparse.ArgumentParser:
     ax.add_argument("--key-file", default=None)
     ax.add_argument("--key-env", default="SHADEKIT_ASSET_KEY")
 
+    b = sub.add_parser("batch", help="protect every image in a ZIP")
+    b.add_argument("--zip", required=True)
+    b.add_argument("--out", required=True)
+    b.add_argument("--target", default=None)
+    b.add_argument("--auto", action="store_true")
+    b.add_argument("--mode", choices=["app", "paper"], default="app")
+    b.add_argument("--preset", choices=["LOW", "DEFAULT", "HIGH"], default=None)
+    b.add_argument("--render-quality", type=int, default=0, choices=[0, 1, 2, 3])
+    b.add_argument("--optimizer", choices=["pgd", "adam"], default=None)
+    b.add_argument("--steps", type=int, default=None)
+    b.add_argument("--device", default="cuda")
+    b.add_argument("--dtype", default="float16")
+    b.add_argument("--assets", default=None)
+    b.add_argument("--lpips-checkpoint", default=None)
+
     s = sub.add_parser("shade", help="protect one image")
     s.add_argument("image")
     s.add_argument("--target", default=None, help="target concept, e.g. cat")
@@ -117,6 +132,42 @@ def main(argv: list[str] | None = None) -> int:
         for path in paths:
             print(path)
         return 0 if paths else 1
+
+    if args.cmd == "batch":
+        from .batch import shade_zip
+        from .models import load_analyzers, load_models
+        from .pipeline import ShadePipeline
+
+        if args.target is None and not args.auto:
+            raise SystemExit("provide --target, or --auto")
+        if args.mode == "paper" and args.preset:
+            raise SystemExit("--preset is app-mode only")
+        if args.mode == "paper":
+            cfg = paper_config()
+        elif args.preset:
+            cfg = app_config(args.preset, args.render_quality)
+        else:
+            cfg = ShadeConfig()
+        if args.steps is not None:
+            cfg = replace(cfg, steps=args.steps)
+        if args.optimizer is not None:
+            cfg = replace(cfg, optimizer=args.optimizer)
+
+        pipe, vae, lpips_fn = load_models(
+            device=args.device, dtype=args.dtype,
+            lpips_checkpoint=args.lpips_checkpoint, asset_dir=args.assets,
+        )
+        analyzers = load_analyzers(args.device, asset_dir=args.assets) if args.auto else None
+        app = ShadePipeline(pipe, vae, lpips_fn, cfg, analyzers=analyzers)
+        last = {"n": 0}
+        def progress(idx, total, name, elapsed):
+            if total:
+                print(f"[{idx}/{total}] {name} ({elapsed:.1f}s)", flush=True)
+        result = shade_zip(app, args.zip, args.out, target=args.target, auto=args.auto, progress=progress)
+        print(f"wrote {result.zip_path}: {result.processed}/{result.total} images in {result.seconds:.1f}s")
+        if result.failed:
+            print(f"{len(result.failed)} failed; see shadekit-report.txt in the ZIP")
+        return 0
 
     if args.cmd == "shade":
         from .models import load_analyzers, load_models
