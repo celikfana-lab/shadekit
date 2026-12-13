@@ -1,4 +1,4 @@
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 """Clean-room Nightshade-style image protection (SD-1.5 latent + LPIPS).
 

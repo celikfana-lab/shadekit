@@ -136,6 +136,10 @@ launch()
 First run logs are normal: it downloads SD-1.5 (~4 GB) and BLIP/CLIP (~1.6 GB);
 warnings about `torchao`, `torch_dtype`, `pretrained`, or HF auth are harmless.
 
+The UI distinguishes **Concept** (what the image is) from **Target** (what the
+poison points to). The optional **Source tag** fills the concept/ALT field; if
+it is empty and auto is off, Concept shows `—`.
+
 The UI gives you:
 
 - upload / preview original + protected art
