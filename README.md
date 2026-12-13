@@ -84,6 +84,33 @@ Paper mode is still approximate: the paper doesn’t publish Adam’s learning
 rate, and `shadekit` keeps the short-side resize rather than a strict 512×512
 square crop.
 
+## Colab UI
+
+Open [notebooks/ShadeKit_Colab.ipynb](notebooks/ShadeKit_Colab.ipynb) in Colab,
+or paste this into a GPU notebook:
+
+```python
+!git clone https://github.com/celikfana-lab/shadekit 2>/dev/null || true
+%cd /content/shadekit
+!git pull --ff-only
+!pip install -q -e .
+!pip install -q diffusers transformers accelerate lpips nltk timm cryptography ipywidgets
+
+from shadekit.colab_ui import launch
+launch()
+```
+
+The UI gives you:
+
+- upload / preview original + protected art
+- mode switch: App (PGD/img2img) or Paper (Adam/txt2img)
+- intensity, render quality, optimizer, steps, LPIPS budget, mask
+- optional auto concept/target
+- a live elapsed timer and total shading time
+- download link/button
+
+Models load on the first run; the timer counts only the shading step.
+
 ## Quick start
 
 ```python

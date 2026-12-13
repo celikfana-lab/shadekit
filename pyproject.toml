@@ -15,6 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+colab = ["ipywidgets>=8"]
 models = [
   "diffusers>=0.20",
   "transformers>=4.30",
