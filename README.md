@@ -84,6 +84,10 @@ Paper mode is still approximate: the paper doesn’t publish Adam’s learning
 rate, and `shadekit` keeps the short-side resize rather than a strict 512×512
 square crop.
 
+## Background
+
+[Why the app differs from the paper](docs/nightshade-app-vs-paper.md) — redacted notes; no app code, assets, or keys.
+
 ## Colab UI
 
 Open [notebooks/ShadeKit_Colab.ipynb](notebooks/ShadeKit_Colab.ipynb) in Colab,
