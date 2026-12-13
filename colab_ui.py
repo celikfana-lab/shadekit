@@ -59,6 +59,7 @@ def launch(
     target_mode = W.Dropdown(options=["img2img", "txt2img"], value="img2img", description="Target image")
     steps = W.IntSlider(value=100, min=10, max=700, step=10, description="Steps")
     budget = W.FloatSlider(value=0.07, min=0.01, max=0.20, step=0.01, description="LPIPS budget")
+    lr = W.FloatSlider(value=0.1, min=0.0001, max=0.2, step=0.001, description="Learning rate", readout_format=".3f")
     mask = W.Checkbox(value=True, description="Target mask")
     run = W.Button(description="Shade my art", button_style="success", icon="paint-brush")
     download = W.Button(description="Download result", disabled=True, icon="download")
@@ -87,6 +88,7 @@ def launch(
         cfg = app_config(preset.value, rq.value)
         steps.value = cfg.steps
         budget.value = cfg.lpips_budget
+        lr.value = cfg.lr
         optimizer.value = "pgd"
         target_mode.value = "img2img"
         mask.value = True
@@ -96,6 +98,7 @@ def launch(
             cfg = paper_config()
             steps.value = cfg.steps
             budget.value = cfg.lpips_budget
+            lr.value = cfg.lr
             optimizer.value = "adam"
             target_mode.value = "txt2img"
             mask.value = False
@@ -177,6 +180,7 @@ def launch(
             optimizer=optimizer.value,
             steps=steps.value,
             lpips_budget=budget.value,
+            lr=lr.value,
             mask=mask.value,
             target_mode=target_mode.value,
         )
@@ -245,7 +249,7 @@ def launch(
             download.disabled = False
             status.value = (
                 f"<span style='color:#080'><b>Done.</b></span> "
-                f"Concept: <b>{res.concept}</b> · Target: <b>{res.target}</b> · "
+                f"Concept: <b>{res.concept or '—'}</b> · Target: <b>{res.target}</b> · "
                 f"ALT: <code>{res.alt_text}</code>"
             )
             with out:
@@ -378,7 +382,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, mask, run, download])
+    left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, lr, mask, run, download])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
