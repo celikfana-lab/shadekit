@@ -100,6 +100,9 @@ from shadekit.colab_ui import launch
 launch()
 ```
 
+First run logs are normal: it downloads SD-1.5 (~4 GB) and BLIP/CLIP (~1.6 GB);
+warnings about `torchao`, `torch_dtype`, `pretrained`, or HF auth are harmless.
+
 The UI gives you:
 
 - upload / preview original + protected art

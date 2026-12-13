@@ -36,6 +36,19 @@ def launch(
         "<div style='color:#666'>Clean-room Nightshade-style image protection. "
         "Use only images you own or are allowed to modify.</div>"
     )
+    log_box = W.HTML(
+        "<div style='border-left:5px solid #4D6BFE;background:#f4f6ff;"
+        "padding:10px 14px;border-radius:6px;margin:8px 0;color:#222'>"
+        "<b>Don't panic — these are just logs.</b><br>"
+        "On the first run the app downloads Stable Diffusion (~4 GB) and "
+        "BLIP/CLIP (~1.6 GB). The progress bars are downloads, not shading.<br>"
+        "Warnings about <code>torchao</code>, <code>torch_dtype</code>, "
+        "<code>pretrained</code> weights, or an unauthenticated Hugging Face "
+        "request are normal and can be ignored.<br>"
+        "The shading timer starts only after the models finish loading. "
+        "Keep the tab open while it downloads."
+        "</div>"
+    )
     upload = W.FileUpload(accept="image/*", multiple=False, description="Upload art")
     target = W.Text(value="cat", description="Target concept")
     auto = W.Checkbox(value=False, description="Auto source/target")
@@ -372,5 +385,5 @@ def launch(
     tabs = W.Tab(children=[single_tab, bulk_tab])
     tabs.set_title(0, "Single image")
     tabs.set_title(1, "Bulk ZIP")
-    display(title, tabs)
+    display(title, log_box, tabs)
     on_mode()
