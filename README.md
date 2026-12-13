@@ -84,6 +84,22 @@ Paper mode is still approximate: the paper doesn’t publish Adam’s learning
 rate, and `shadekit` keeps the short-side resize rather than a strict 512×512
 square crop.
 
+## Speed
+
+The optimiser already caches target latents, batches EOT crops, and avoids
+per-step host syncs. The remaining knobs:
+
+| Knob | Effect |
+|---|---|
+| fewer `steps` | biggest win; 100 is often enough for a first pass |
+| `--fast` / **Fast mode** | caps at 150 steps, LPIPS every 2 steps, skips the full-res resize round-trip, disables attention/VAE slicing |
+| `lpips_every=2` | LPIPS is a large part of each step |
+| `resize_roundtrip=False` | saves a full-res up/down interpolation per step on non-square images |
+| `compile_vae=True` | `torch.compile` the VAE (may recompile on shape changes) |
+
+`--fast` is an approximation: it changes the optimiser schedule and can reduce
+potency. Measure before using it for a final asset.
+
 ## Background
 
 [Why the app differs from the paper](docs/nightshade-app-vs-paper.md) — redacted notes; no app code, assets, or keys.

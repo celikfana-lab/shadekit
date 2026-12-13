@@ -28,7 +28,11 @@ class FakeVAE:
 
 
 class FakeLPIPS:
+    def __init__(self):
+        self.calls = 0
+
     def __call__(self, a, b):
+        self.calls += 1
         return (a - b).abs().mean().view(1, 1, 1, 1)
 
 
@@ -63,6 +67,17 @@ class TestOptimizer(unittest.TestCase):
         out = opt.optimize(src, tgt)
         self.assertEqual(tuple(out.shape), (1, 3, 512, 512))
         self.assertEqual(vae.calls, 1 + 2)
+
+    def test_lpips_interval(self):
+        vae = FakeVAE()
+        lp = FakeLPIPS()
+        cfg = ShadeConfig(steps=4, lpips_every=2)
+        opt = LatentOptimizer(vae, lp, cfg)
+        src = torch.randn(1, 3, 512, 512)
+        tgt = torch.randn(1, 3, 512, 512)
+        opt.optimize(src, tgt)
+        # steps 0, 2 and the final step 3
+        self.assertEqual(lp.calls, 3)
 
     def test_nonsquare_batches_eot_and_caches(self):
         vae = FakeVAE()

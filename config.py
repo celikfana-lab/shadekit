@@ -22,6 +22,8 @@ class ShadeConfig:
     adam_eps: float = 1e-8
     clamp_factor: float = 1.3
     mask: bool = True
+    lpips_every: int = 1
+    resize_roundtrip: bool = True
     mask_threshold: float = 0.3
     mask_min_fraction: float = 0.05
     mask_max_fraction: float = 0.3

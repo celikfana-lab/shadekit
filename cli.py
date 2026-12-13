@@ -55,6 +55,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--assets", default=None)
     b.add_argument("--lpips-checkpoint", default=None)
     b.add_argument("--debug", action="store_true")
+    b.add_argument("--fast", action="store_true")
 
     s = sub.add_parser("shade", help="protect one image")
     s.add_argument("image")
@@ -81,6 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--assets", default=None, help="local asset dir containing base/base")
     s.add_argument("--log-every", type=int, default=0)
     s.add_argument("--debug", action="store_true")
+    s.add_argument("--fast", action="store_true")
     return p
 
 
@@ -156,10 +158,13 @@ def main(argv: list[str] | None = None) -> int:
             cfg = replace(cfg, optimizer=args.optimizer)
         if args.debug:
             cfg = replace(cfg, debug=True)
+        if args.fast:
+            cfg = replace(cfg, steps=min(cfg.steps, 150), lpips_every=2, resize_roundtrip=False)
 
         pipe, vae, lpips_fn = load_models(
             device=args.device, dtype=args.dtype,
             lpips_checkpoint=args.lpips_checkpoint, asset_dir=args.assets,
+            attention_slicing=not args.fast, vae_slicing=not args.fast,
         )
         analyzers = load_analyzers(args.device, asset_dir=args.assets) if args.auto else None
         app = ShadePipeline(pipe, vae, lpips_fn, cfg, analyzers=analyzers)
@@ -208,6 +213,8 @@ def main(argv: list[str] | None = None) -> int:
             dtype=args.dtype,
             lpips_checkpoint=args.lpips_checkpoint,
             asset_dir=args.assets,
+            attention_slicing=not args.fast,
+            vae_slicing=not args.fast,
         )
         analyzers = load_analyzers(args.device, asset_dir=args.assets) if args.auto or args.target is None else None
         table = TargetTable.from_json(args.target_table) if args.target_table else None

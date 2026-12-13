@@ -198,7 +198,7 @@ class LatentOptimizer:
             tgt = torch.cat([self._target_latent(target, off) for off in offsets], dim=0)
             adv_full = torch.clamp(modifier.to(base.dtype) + base, -1, 1)
             adv_for_latent = adv_full
-            if full_size is not None:
+            if full_size is not None and cfg.resize_roundtrip:
                 if _TVResize is not None:
                     adv_for_latent = _TVResize(full_size)(adv_full)
                     adv_for_latent = _TVResize(self.config.size)(adv_for_latent)
@@ -211,17 +211,23 @@ class LatentOptimizer:
             adv_lat = self._latent(adv_crops)
 
             latent_loss = (adv_lat - tgt).flatten(1).norm(dim=1).mean()
-            lp = self.lpips_fn(adv_full, base)
-            if isinstance(lp, (tuple, list)):
-                lp = lp[0]
-            pen = torch.relu(lp - budget).sum() * cfg.penalty
+            do_lpips = (i % max(1, cfg.lpips_every) == 0) or (i == cfg.steps - 1)
+            lp_val = None
+            if do_lpips:
+                lp = self.lpips_fn(adv_full, base)
+                if isinstance(lp, (tuple, list)):
+                    lp = lp[0]
+                lp_val = lp.mean()
+                pen = torch.relu(lp - budget).sum() * cfg.penalty
+            else:
+                pen = torch.zeros((), device=adv_full.device, dtype=adv_full.dtype)
             total = latent_loss + pen
             finite = bool(torch.isfinite(total).all())
             if cfg.debug:
                 with torch.no_grad():
                     print(
                         f"step {i:4d} latent={latent_loss.item():.4f} "
-                        f"lpips={lp.mean().item():.4f} total={total.item():.4f} "
+                        f"lpips={(lp_val.item() if lp_val is not None else float('nan')):.4f} total={total.item():.4f} "
                         f"mod=[{modifier.min().item():.4f},{modifier.max().item():.4f}] "
                         f"finite={finite}"
                     )

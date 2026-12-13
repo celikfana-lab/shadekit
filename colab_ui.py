@@ -63,6 +63,7 @@ def launch(
     lr = W.FloatSlider(value=0.1, min=0.0001, max=0.2, step=0.001, description="Learning rate", readout_format=".3f")
     mask = W.Checkbox(value=True, description="Target mask")
     debug = W.Checkbox(value=False, description="Debug logs")
+    fast = W.Checkbox(value=False, description="Fast mode (approx.)")
     run = W.Button(description="Shade my art", button_style="success", icon="paint-brush")
     download = W.Button(description="Download result", disabled=True, icon="download")
     status = W.HTML("Ready.")
@@ -165,6 +166,8 @@ def launch(
                 dtype=dtype,
                 asset_dir=asset_dir,
                 lpips_checkpoint=lpips_checkpoint,
+                attention_slicing=not fast.value,
+                vae_slicing=not fast.value,
             )
             state.update(pipe=pipe, vae=vae, lpips=lpips)
         if use_analyzers and state["analyzers"] is None:
@@ -177,7 +180,7 @@ def launch(
             cfg = paper_config()
         else:
             cfg = app_config(preset.value, rq.value)
-        return replace(
+        cfg = replace(
             cfg,
             optimizer=optimizer.value,
             steps=steps.value,
@@ -187,6 +190,14 @@ def launch(
             target_mode=target_mode.value,
             debug=debug.value,
         )
+        if fast.value:
+            cfg = replace(
+                cfg,
+                steps=min(cfg.steps, 150),
+                lpips_every=2,
+                resize_roundtrip=False,
+            )
+        return cfg
 
     def on_run(_):
         from .pipeline import ShadePipeline
@@ -385,7 +396,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, lr, mask, debug, run, download])
+    left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, debug, run, download])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])

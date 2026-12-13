@@ -26,6 +26,8 @@ def load_models(
     compile_vae: bool = False,
     lpips_checkpoint: str | None = None,
     asset_dir: str | None = None,
+    attention_slicing: bool = True,
+    vae_slicing: bool = True,
 ):
     """Load SD-1.5 (VAE + pipeline) and the LPIPS critic.
 
@@ -51,14 +53,16 @@ def load_models(
     )
     pipe.to(device)
     pipe.set_progress_bar_config(disable=True)
-    try:
-        pipe.enable_attention_slicing()
-    except Exception:
-        pass
-    try:
-        pipe.enable_vae_slicing()
-    except Exception:
-        pass
+    if attention_slicing:
+        try:
+            pipe.enable_attention_slicing()
+        except Exception:
+            pass
+    if vae_slicing:
+        try:
+            pipe.enable_vae_slicing()
+        except Exception:
+            pass
 
     vae = pipe.vae
     vae.eval()
