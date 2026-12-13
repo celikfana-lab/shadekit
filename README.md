@@ -13,6 +13,8 @@ follows the paper's targeted style-transfer method
 **not** bundle or redistribute the Nightshade or Glaze apps, their models, or
 their encrypted assets. It implements the methods independently.
 
+**New here?** [Full Colab install and usage guide →](docs/colab.md)
+
 ## What it does
 
 `shadekit` optimises a small perturbation on an image so it is less useful as
@@ -171,12 +173,14 @@ learning rate, and `shadekit` keeps the short-side resize rather than a strict
 
 ## Speed
 
+**Full install and troubleshooting guide:** [docs/colab.md](docs/colab.md)
+
 Approximate wall-clock time on a Colab T4, one image, from a user benchmark:
 
 | Run | Low | Mid | High |
 |---|---:|---:|---:|
 | Glaze | 30–40 s | 70–80 s | 190–210 s |
-| Nightshade | 40–50 s | 80–90 s | not measured |
+| Nightshade | 40–50 s | 80–90 s | 190–220 s |
 
 These are not a controlled comparison against the official desktop apps; they
 are the times observed for this clean-room implementation.
