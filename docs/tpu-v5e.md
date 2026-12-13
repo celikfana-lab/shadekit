@@ -89,3 +89,7 @@ launch(device="tpu", dtype="bfloat16")
 - The first call compiles kernels and can be much slower than later steps.
 - `See it think` decodes intermediate latents on the host and will reduce TPU
   throughput; use it for inspection only.
+- `.grad attribute of a non-leaf Tensor` warnings come from the TorchTPU
+  autograd bridge; they are harmless and are filtered on the TPU path. The
+  `FLASH_ATTENTION ... Head dimension 160` warning is a real slow-path warning,
+  not an error.

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import warnings
+
 import torch
 
 
@@ -59,6 +61,12 @@ def resolve_device(device: Any):
                 "TorchTPU is not installed. Install torch_tpu on the TPU VM, e.g. "
                 "pip install torch_tpu --extra-index-url https://download.pytorch.org/whl/cpu"
             ) from exc
+        # TorchTPU's autograd bridge warns when it inspects a non-leaf tensor.
+        # It is noisy but harmless for this VAE/LPIPS loop.
+        warnings.filterwarnings(
+            "ignore",
+            message=r"The \.grad attribute of a Tensor that is not a leaf Tensor",
+        )
         patch_group_norm()
         return torch.device("tpu")
     return device
