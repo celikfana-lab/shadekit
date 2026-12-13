@@ -54,6 +54,12 @@ def launch(
     target = W.Text(value="cat", description="Target concept")
     auto = W.Checkbox(value=False, description="Auto source/target")
     mode = W.Dropdown(options=[("App (PGD, img2img)", "app"), ("Paper (Adam, txt2img)", "paper")], value="app", description="Mode")
+    mode_note = W.HTML(
+        "<small><b>Paper mode is the quality setting:</b> Adam, 500 steps, "
+        "text-only target, no mask. It is the closest to the paper and usually "
+        "the strongest poison, but it is the slowest. App mode is faster and "
+        "more stealthy. Neither is a guarantee.</small>"
+    )
     preset = W.Dropdown(options=["LOW", "DEFAULT", "HIGH"], value="DEFAULT", description="Intensity")
     rq = W.IntSlider(value=0, min=0, max=3, step=1, description="Render quality")
     optimizer = W.Dropdown(options=["pgd", "adam"], value="pgd", description="Optimizer")
@@ -419,7 +425,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, slicing, slicing_help, debug, run, download])
+    left = W.VBox([upload, target, auto, mode, mode_note, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, slicing, slicing_help, debug, run, download])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])

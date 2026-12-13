@@ -54,6 +54,13 @@ For the app’s exact CLIP pickle, also install OpenAI CLIP:
 pip install git+https://github.com/openai/CLIP.git
 ```
 
+## Which mode should I use?
+
+**Paper mode is the quality setting.** It uses Adam, 500 steps, a text-only
+target and no mask, which is closest to the paper and usually the strongest
+poison — but it is the slowest. App mode is faster and more stealthy. Neither
+is a guarantee; measure on your own images.
+
 ## App mode vs paper mode
 
 ```python
