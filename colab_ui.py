@@ -809,8 +809,8 @@ def launch(
         [easy_mode, easy_help, easy_art, goal, easy_strength, easy_plan, speed_note, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug],
         layout=W.Layout(width="390px", flex="0 0 auto"),
     )
-    right = W.VBox([status, elapsed, total, preview, out])
-    single_actions = W.VBox([upload, run, download, think_status, think_row, noise_box])
+    right = W.VBox([status, elapsed, total, preview, think_status, think_row, noise_box, out])
+    single_actions = W.VBox([upload, run, download])
     single_tab = W.HBox([single_actions, right])
     bulk_actions = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download])
     bulk_tab = W.HBox([bulk_actions, bulk_out])
