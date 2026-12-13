@@ -94,6 +94,25 @@ def launch(
         description="Strength",
     )
     easy_plan = W.HTML("")
+    speed_note = W.HTML(
+        "<details style='margin:8px 0;color:#eee'>"
+        "<summary style='cursor:pointer;color:#fff'><b>Why is this faster / sometimes better?</b></summary>"
+        "<div style='margin-top:8px;padding:10px 12px;background:#20242b;"
+        "border-left:4px solid #4d6bfe;border-radius:6px;color:#eee;line-height:1.4'>"
+        "<b>Faster:</b> the official apps are full desktop programs. They load a "
+        "GUI, extra target/style machinery, CLIP/BLIP and other models even when "
+        "that work is not needed. This tool loads only what the chosen research "
+        "path needs, reuses cached work, and runs on the Colab GPU without "
+        "PyInstaller/PyQt/Windows overhead.<br><br>"
+        "<b>Sometimes better:</b> the Research modes follow the papers instead "
+        "of the app shortcuts. The official Glaze 2.2 app is not the paper — it "
+        "ignores the target style. Nightshade's app also differs from its paper. "
+        "Research mode runs the full recipe instead of cutting those corners. "
+        "A fresh Colab GPU can also be faster than a loaded local machine.<br><br>"
+        "<b>Not magic:</b> “better” depends on the image, model and attack. "
+        "Measure before relying on it."
+        "</div></details>"
+    )
 
     upload = W.FileUpload(accept="image/*", multiple=False, description="Upload art")
     easy_art = W.Text(
@@ -773,7 +792,7 @@ def launch(
     download.on_click(on_download)
 
     settings = W.VBox(
-        [easy_mode, easy_help, easy_art, goal, easy_strength, easy_plan, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug],
+        [easy_mode, easy_help, easy_art, goal, easy_strength, easy_plan, speed_note, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug],
         layout=W.Layout(width="390px", flex="0 0 auto"),
     )
     right = W.VBox([status, elapsed, total, preview, out])

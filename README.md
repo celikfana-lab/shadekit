@@ -171,9 +171,44 @@ learning rate, and `shadekit` keeps the short-side resize rather than a strict
 
 ## Speed
 
-Glaze app mode is much lighter: it loads only the SD-2.1 VAE, scheduler and
-LPIPS, and does not run a UNet, CLIP or BLIP. On a T4/P100 it is typically
-faster than the Nightshade pipeline.
+Approximate wall-clock time on a Colab T4, one image, from a user benchmark:
+
+| Run | Low | Mid | High |
+|---|---:|---:|---:|
+| Glaze | 30–40 s | 70–80 s | 190–210 s |
+| Nightshade | 40–50 s | 80–90 s | not measured |
+
+These are not a controlled comparison against the official desktop apps; they
+are the times observed for this clean-room implementation.
+
+### Why is it faster than the original?
+
+The official apps are full desktop programs. They load PyQt, the target/style
+pipeline, CLIP/BLIP, encrypted tables and extra models even when the selected
+path does not need them. `shadekit`:
+
+- loads only the models for the chosen research path,
+- uses SD-2.1 VAE-only for Glaze app mode,
+- caches target latents and batches EOT crops,
+- avoids the desktop GUI/PyInstaller/Windows overhead,
+- runs on a fresh Colab GPU with no local desktop load.
+
+The separate analysis of the shipped binaries is why the clean implementation
+knows which parts are actually used; proprietary code and assets are not
+included here.
+
+### Why can it sometimes be better?
+
+The **Research** modes follow the papers instead of the app shortcuts:
+
+- the Glaze 2.2 app is untargeted and does not run its target-style code;
+- the Nightshade app differs from its paper;
+- Research mode runs the documented recipe without silently cutting those
+  corners.
+
+A fresh Colab GPU also helps: the work is off your local machine, with no local
+load, thermal throttling, or Windows overhead. “Better” is still empirical —
+measure on your own images and models.
 
 The Nightshade/research optimiser already caches target latents, batches EOT
 crops, and avoids per-step host syncs. The remaining knobs:
