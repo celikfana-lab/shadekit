@@ -64,6 +64,13 @@ def launch(
     mask = W.Checkbox(value=True, description="Target mask")
     debug = W.Checkbox(value=False, description="Debug logs")
     fast = W.Checkbox(value=False, description="Fast mode (approx.)")
+    slicing = W.Checkbox(value=True, description="Memory slicing")
+    slicing_help = W.HTML(
+        "<small>Memory slicing splits attention/VAE work into chunks: "
+        "lower VRAM, slightly slower. It does not change the math or the "
+        "objective, only floating-point order. With ~3.8 GB used on a T4, "
+        "you can turn it off for speed.</small>"
+    )
     run = W.Button(description="Shade my art", button_style="success", icon="paint-brush")
     download = W.Button(description="Download result", disabled=True, icon="download")
     status = W.HTML("Ready.")
@@ -155,6 +162,22 @@ def launch(
         path.write_bytes(bytes(content))
         return path
 
+    def apply_slicing():
+        pipe = state["pipe"]
+        if pipe is None:
+            return
+        try:
+            if slicing.value:
+                pipe.enable_attention_slicing()
+                pipe.enable_vae_slicing()
+            else:
+                pipe.disable_attention_slicing()
+                pipe.disable_vae_slicing()
+        except Exception:
+            pass
+
+    slicing.observe(lambda change: apply_slicing(), names="value")
+
     def ensure_models(use_analyzers: bool):
         from .models import load_analyzers, load_models
 
@@ -166,8 +189,8 @@ def launch(
                 dtype=dtype,
                 asset_dir=asset_dir,
                 lpips_checkpoint=lpips_checkpoint,
-                attention_slicing=not fast.value,
-                vae_slicing=not fast.value,
+                attention_slicing=slicing.value,
+                vae_slicing=slicing.value,
             )
             state.update(pipe=pipe, vae=vae, lpips=lpips)
         if use_analyzers and state["analyzers"] is None:
@@ -396,7 +419,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, debug, run, download])
+    left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, slicing, slicing_help, debug, run, download])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])

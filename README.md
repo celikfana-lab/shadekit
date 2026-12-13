@@ -92,13 +92,19 @@ per-step host syncs. The remaining knobs:
 | Knob | Effect |
 |---|---|
 | fewer `steps` | biggest win; 100 is often enough for a first pass |
-| `--fast` / **Fast mode** | caps at 150 steps, LPIPS every 2 steps, skips the full-res resize round-trip, disables attention/VAE slicing |
+| `--fast` / **Fast mode** | caps at 150 steps, LPIPS every 2 steps, skips the full-res resize round-trip |
+| `--no-slicing` / **Memory slicing off** | less chunking, more VRAM, slightly faster |
 | `lpips_every=2` | LPIPS is a large part of each step |
 | `resize_roundtrip=False` | saves a full-res up/down interpolation per step on non-square images |
 | `compile_vae=True` | `torch.compile` the VAE (may recompile on shape changes) |
 
 `--fast` is an approximation: it changes the optimiser schedule and can reduce
 potency. Measure before using it for a final asset.
+
+**Memory slicing** is not an approximation. It splits attention/VAE work into
+chunks: lower VRAM, slightly slower, same model and objective. Floating-point
+order can differ, so outputs aren’t bit-identical, but the math is the same.
+With ~3.8 GB used on a T4, disable it for speed; re-enable it if you OOM.
 
 ## Background
 
