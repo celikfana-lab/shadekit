@@ -19,6 +19,30 @@ def _dtype(name: str) -> torch.dtype:
     }[name.lower()]
 
 
+def _load_lpips(lpips_checkpoint: str | None, device: str, torch_dtype: torch.dtype):
+    import lpips
+    if lpips_checkpoint:
+        from .checkpoints import load_lpips_checkpoint
+        return load_lpips_checkpoint(lpips_checkpoint, device=device, dtype=torch_dtype)
+    fn = lpips.LPIPS(net="alex").to(device)
+    if torch_dtype != torch.float32:
+        fn = fn.to(torch_dtype)
+    fn.eval()
+    fn.requires_grad_(False)
+    return fn
+
+
+def _asset_model_root(asset_dir: str | None, *names: str) -> Path | None:
+    if not asset_dir:
+        return None
+    root = Path(asset_dir)
+    candidates = [root.joinpath(*names), root / names[-1], root]
+    for candidate in candidates:
+        if (candidate / "vae").exists() or (candidate / "model_index.json").exists():
+            return candidate
+    return None
+
+
 def load_models(
     model_id: str = "runwayml/stable-diffusion-v1-5",
     device: str = "cuda",
@@ -35,7 +59,6 @@ def load_models(
     the target image; the optimiser uses the VAE directly.
     """
     import diffusers
-    import lpips
 
     torch_dtype = _dtype(dtype)
     if str(device).startswith("cuda"):
@@ -70,17 +93,53 @@ def load_models(
     if compile_vae:
         vae = torch.compile(vae)
 
-    if lpips_checkpoint:
-        from .checkpoints import load_lpips_checkpoint
-
-        lpips_fn = load_lpips_checkpoint(lpips_checkpoint, device=device, dtype=torch_dtype)
-    else:
-        lpips_fn = lpips.LPIPS(net="alex").to(device)
-        if torch_dtype != torch.float32:
-            lpips_fn = lpips_fn.to(torch_dtype)
-        lpips_fn.eval()
-        lpips_fn.requires_grad_(False)
+    lpips_fn = _load_lpips(lpips_checkpoint, device, torch_dtype)
     return pipe, vae, lpips_fn
+
+
+def load_glaze_app_models(
+    model_id: str = "stabilityai/stable-diffusion-2-1-base",
+    device: str = "cuda",
+    dtype: str = "float16",
+    lpips_checkpoint: str | None = None,
+    asset_dir: str | None = None,
+):
+    """Load only the SD-2.1 VAE, DDPM scheduler and LPIPS critic.
+
+    The Glaze 2.2 app never runs the UNet, text encoder, CLIP or BLIP.  Loading
+    the full Stable Diffusion pipeline for app mode wastes several GB of VRAM
+    and download time.
+    """
+    from diffusers import AutoencoderKL, DDPMScheduler
+
+    torch_dtype = _dtype(dtype)
+    root = _asset_model_root(asset_dir, "base2", "base2")
+    if root is not None:
+        vae = AutoencoderKL.from_pretrained(str(root), subfolder="vae", torch_dtype=torch_dtype)
+        try:
+            scheduler = DDPMScheduler.from_pretrained(str(root), subfolder="scheduler")
+        except Exception:
+            scheduler = DDPMScheduler(
+                num_train_timesteps=1000,
+                beta_start=0.00085,
+                beta_end=0.012,
+                beta_schedule="scaled_linear",
+            )
+    else:
+        vae = AutoencoderKL.from_pretrained(model_id, subfolder="vae", torch_dtype=torch_dtype)
+        try:
+            scheduler = DDPMScheduler.from_pretrained(model_id, subfolder="scheduler")
+        except Exception:
+            scheduler = DDPMScheduler(
+                num_train_timesteps=1000,
+                beta_start=0.00085,
+                beta_end=0.012,
+                beta_schedule="scaled_linear",
+            )
+    vae.to(device).eval()
+    vae.requires_grad_(False)
+    lpips_fn = _load_lpips(lpips_checkpoint, device, torch_dtype)
+    return None, vae, lpips_fn, scheduler
 
 
 def make_img2img(pipe):

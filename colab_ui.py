@@ -12,6 +12,7 @@ from PIL import Image
 
 from . import __version__
 from .app_presets import app_config, paper_config
+from .glaze_presets import glaze_app_config, glaze_research_config
 from .config import ShadeConfig
 
 
@@ -29,20 +30,22 @@ def launch(
     import ipywidgets as W
     from IPython.display import FileLink, display
 
-    state = {"pipe": None, "vae": None, "lpips": None, "analyzers": None}
+    state = {"pipe": None, "vae": None, "lpips": None, "analyzers": None, "scheduler": None, "kind": None}
     last = {"path": None}
 
     title = W.HTML(
         f"<h2>shadekit <small>v{__version__}</small></h2>"
-        "<div style='color:#666'>Clean-room Nightshade-style image protection. "
-        "Use only images you own or are allowed to modify.</div>"
+        "<div style='color:#666'>Clean-room Nightshade- and Glaze-style image "
+        "protection. Use only images you own or are allowed to modify.</div>"
     )
     log_box = W.HTML(
         "<div style='border-left:5px solid #4D6BFE;background:#f4f6ff;"
         "padding:10px 14px;border-radius:6px;margin:8px 0;color:#222'>"
         "<b>Don't panic — these are just logs.</b><br>"
-        "On the first run the app downloads Stable Diffusion (~4 GB) and "
-        "BLIP/CLIP (~1.6 GB). The progress bars are downloads, not shading.<br>"
+        "First run downloads models. Glaze app mode needs only the SD-2.1 VAE "
+        "(under 1 GB); Nightshade and Glaze research load SD-1.5 (~4 GB). "
+        "Auto target selection adds BLIP/CLIP (~1.6 GB). The progress bars are "
+        "downloads, not shading.<br>"
         "Warnings about <code>torchao</code>, <code>torch_dtype</code>, "
         "<code>pretrained</code> weights, or an unauthenticated Hugging Face "
         "request are normal and can be ignored.<br>"
@@ -59,31 +62,41 @@ def launch(
         "poison points to. ALT uses the source tag, falling back to the target."
         "</small>"
     )
-    mode = W.Dropdown(options=[("App (PGD, img2img)", "app"), ("Paper (Adam, txt2img)", "paper")], value="app", description="Mode")
-    mode_note = W.HTML(
-        "<small><b>Paper mode is the quality setting:</b> Adam, 500 steps, "
-        "text-only target, no mask. It is the closest to the paper and usually "
-        "the strongest poison, but it is the slowest. App mode is faster and "
-        "more stealthy. Neither is a guarantee.</small>"
+    method = W.Dropdown(
+        options=[
+            ("Glaze 2.2 app (untargeted, exact-ish)", "glaze-app"),
+            ("Glaze research (targeted style, Adam)", "glaze-research"),
+            ("Nightshade app (PGD, img2img)", "nightshade-app"),
+            ("Nightshade paper (Adam, txt2img)", "nightshade-paper"),
+        ],
+        value="glaze-app",
+        description="Method",
+    )
+    method_note = W.HTML(
+        "<small><b>Glaze 2.2 app</b> is the reverse-engineered shipping path: "
+        "untargeted VAE/diffusion round-trip, sign-PGD, no style target, no "
+        "mask. <b>Glaze research</b> is the paper-style targeted version: "
+        "style-transfer target + Adam 500. <b>Nightshade</b> keeps the "
+        "original concept-to-target pipeline. None is a guarantee.</small>"
     )
     preset = W.Dropdown(options=["LOW", "DEFAULT", "HIGH"], value="DEFAULT", description="Intensity")
-    rq = W.IntSlider(value=0, min=0, max=3, step=1, description="Render quality")
+    rq = W.IntSlider(value=1, min=0, max=3, step=1, description="Render quality")
     optimizer = W.Dropdown(options=["pgd", "adam"], value="pgd", description="Optimizer")
     target_mode = W.Dropdown(options=["img2img", "txt2img"], value="img2img", description="Target image")
-    steps = W.IntSlider(value=100, min=10, max=700, step=10, description="Steps")
-    budget = W.FloatSlider(value=0.07, min=0.01, max=0.20, step=0.01, description="LPIPS budget")
-    lr = W.FloatSlider(value=0.1, min=0.0001, max=0.2, step=0.001, description="Learning rate", readout_format=".3f")
-    mask = W.Checkbox(value=True, description="Target mask")
+    steps = W.IntSlider(value=150, min=10, max=700, step=10, description="Steps")
+    budget = W.FloatSlider(value=0.022, min=0.01, max=0.20, step=0.001, description="LPIPS budget", readout_format=".3f")
+    lr = W.FloatSlider(value=0.01, min=0.0001, max=0.2, step=0.001, description="Learning rate", readout_format=".3f")
+    mask = W.Checkbox(value=False, description="Target mask")
     debug = W.Checkbox(value=False, description="Debug logs")
     fast = W.Checkbox(value=False, description="Fast mode (approx.)")
     slicing = W.Checkbox(value=True, description="Memory slicing")
     slicing_help = W.HTML(
         "<small>Memory slicing splits attention/VAE work into chunks: "
         "lower VRAM, slightly slower. It does not change the math or the "
-        "objective, only floating-point order. With ~3.8 GB used on a T4, "
-        "you can turn it off for speed.</small>"
+        "objective, only floating-point order. Glaze app mode uses only the "
+        "VAE, so it needs much less VRAM than the Nightshade pipeline.</small>"
     )
-    run = W.Button(description="Shade my art", button_style="success", icon="paint-brush")
+    run = W.Button(description="Protect my art", button_style="success", icon="paint-brush")
     download = W.Button(description="Download result", disabled=True, icon="download")
     status = W.HTML("Ready.")
     elapsed = W.HTML("Elapsed: 0.0 s")
@@ -95,7 +108,7 @@ def launch(
 
 
     zip_upload = W.FileUpload(accept=".zip", multiple=False, description="Upload ZIP")
-    bulk_run = W.Button(description="Shade ZIP", button_style="success", icon="file-archive")
+    bulk_run = W.Button(description="Protect ZIP", button_style="success", icon="file-archive")
     bulk_download = W.Button(description="Download ZIP", disabled=True, icon="download")
     bulk_progress = W.IntProgress(value=0, min=0, max=1, description="Images")
     bulk_count = W.HTML("0 / 0 images")
@@ -105,18 +118,46 @@ def launch(
     bulk_last = {"path": None}
 
     def apply_app_defaults(*_):
-        if mode.value != "app":
+        family, variant = method.value.split("-", 1)
+        if variant != "app":
             return
-        cfg = app_config(preset.value, rq.value)
+        if family == "glaze":
+            cfg = glaze_app_config(preset.value, rq.value)
+        else:
+            cfg = app_config(preset.value, rq.value)
         steps.value = cfg.steps
         budget.value = cfg.lpips_budget
         lr.value = cfg.lr
         optimizer.value = "pgd"
         target_mode.value = "img2img"
-        mask.value = True
+        mask.value = False if family == "glaze" else True
 
-    def on_mode(change=None):
-        if mode.value == "paper":
+    def on_method(change=None):
+        family, variant = method.value.split("-", 1)
+        preset.disabled = variant != "app"
+        rq.disabled = variant != "app"
+        auto.disabled = family == "glaze" and variant == "app"
+        target.disabled = family == "glaze" and variant == "app"
+        target.description = "Target style" if family == "glaze" and variant == "research" else "Target concept"
+        target_mode.disabled = variant != "app" or family == "glaze"
+        mask.disabled = variant != "app" or family == "glaze"
+        optimizer.disabled = variant != "app"
+        if family == "glaze" and variant == "app":
+            apply_app_defaults()
+            optimizer.disabled = True
+            target_mode.value = "img2img"
+            mask.value = False
+        elif family == "glaze" and variant == "research":
+            cfg = glaze_research_config()
+            steps.value = cfg.steps
+            budget.value = cfg.lpips_budget
+            lr.value = cfg.lr
+            optimizer.value = "adam"
+            target_mode.value = "img2img"
+            mask.value = False
+            if target.value.strip() in ("", "cat"):
+                target.value = "an oil painting by Vincent van Gogh"
+        elif variant == "paper":
             cfg = paper_config()
             steps.value = cfg.steps
             budget.value = cfg.lpips_budget
@@ -124,16 +165,15 @@ def launch(
             optimizer.value = "adam"
             target_mode.value = "txt2img"
             mask.value = False
-            preset.disabled = True
-            rq.disabled = True
         else:
-            preset.disabled = False
-            rq.disabled = False
             apply_app_defaults()
+            target_mode.value = "img2img"
+            mask.value = True
+            optimizer.disabled = False
 
     preset.observe(apply_app_defaults, names="value")
     rq.observe(apply_app_defaults, names="value")
-    mode.observe(on_mode, names="value")
+    method.observe(on_method, names="value")
 
     def png_bytes(path):
         buf = io.BytesIO()
@@ -191,27 +231,45 @@ def launch(
     slicing.observe(lambda change: apply_slicing(), names="value")
 
     def ensure_models(use_analyzers: bool):
-        from .models import load_analyzers, load_models
+        from .models import load_analyzers, load_glaze_app_models, load_models
 
-        if state["pipe"] is None:
-            status.value = "Loading SD-1.5 + LPIPS (first run only)…"
-            time.sleep(0.05)
-            pipe, vae, lpips = load_models(
-                device=device,
-                dtype=dtype,
-                asset_dir=asset_dir,
-                lpips_checkpoint=lpips_checkpoint,
-                attention_slicing=slicing.value,
-                vae_slicing=slicing.value,
-            )
-            state.update(pipe=pipe, vae=vae, lpips=lpips)
+        family, variant = method.value.split("-", 1)
+        glaze_app = family == "glaze" and variant == "app"
+        kind = method.value
+        if state["vae"] is None or state["kind"] != kind:
+            if glaze_app:
+                status.value = "Loading SD-2.1 VAE + LPIPS (first run only)…"
+                time.sleep(0.05)
+                _, vae, lpips, scheduler = load_glaze_app_models(
+                    device=device,
+                    dtype=dtype,
+                    asset_dir=asset_dir,
+                    lpips_checkpoint=lpips_checkpoint,
+                )
+                state.update(pipe=None, vae=vae, lpips=lpips, scheduler=scheduler, analyzers=None)
+            else:
+                status.value = "Loading SD-1.5 + LPIPS (first run only)…"
+                time.sleep(0.05)
+                pipe, vae, lpips = load_models(
+                    device=device,
+                    dtype=dtype,
+                    asset_dir=asset_dir,
+                    lpips_checkpoint=lpips_checkpoint,
+                    attention_slicing=slicing.value,
+                    vae_slicing=slicing.value,
+                )
+                state.update(pipe=pipe, vae=vae, lpips=lpips, scheduler=getattr(pipe, "scheduler", None))
+            state["kind"] = kind
         if use_analyzers and state["analyzers"] is None:
             status.value = "Loading BLIP + CLIP (first run only)…"
             time.sleep(0.05)
             state["analyzers"] = load_analyzers(device=device, asset_dir=asset_dir)
 
     def build_config():
-        if mode.value == "paper":
+        family, variant = method.value.split("-", 1)
+        if family == "glaze":
+            cfg = glaze_app_config(preset.value, rq.value) if variant == "app" else glaze_research_config()
+        elif variant == "paper":
             cfg = paper_config()
         else:
             cfg = app_config(preset.value, rq.value)
@@ -246,12 +304,13 @@ def launch(
             path = current_upload()
             if path is None:
                 raise ValueError("upload an image first")
-            use_auto = bool(auto.value)
-            if not use_auto and not target.value.strip():
-                raise ValueError("set a target concept, or enable auto")
+            glaze_app = method.value == "glaze-app"
+            use_auto = bool(auto.value) and not glaze_app
+            if not use_auto and not glaze_app and not target.value.strip():
+                raise ValueError("set a target concept/style, or enable auto")
             ensure_models(use_auto)
             cfg = build_config()
-            out_path = Path("outputs") / f"{path.stem}-{mode.value}-{int(time.time())}.png"
+            out_path = Path("outputs") / f"{path.stem}-{method.value}-{int(time.time())}.png"
             out_path.parent.mkdir(exist_ok=True)
             holder = {}
 
@@ -259,13 +318,13 @@ def launch(
                 try:
                     app = ShadePipeline(
                         state["pipe"], state["vae"], state["lpips"], cfg,
-                        analyzers=state["analyzers"],
+                        analyzers=state["analyzers"], scheduler=state["scheduler"],
                     )
                     buf = io.StringIO()
                     with redirect_stdout(buf):
                         res = app.shade_file(
                             str(path), str(out_path),
-                            target=None if use_auto else target.value.strip(),
+                            target=None if (use_auto or glaze_app) else target.value.strip(),
                             source_concept=source.value.strip() or None,
                             auto=use_auto,
                         )
@@ -340,12 +399,13 @@ def launch(
             zip_path = current_zip()
             if zip_path is None:
                 raise ValueError("upload a ZIP first")
-            use_auto = bool(auto.value)
-            if not use_auto and not target.value.strip():
-                raise ValueError("set a target concept, or enable auto")
+            glaze_app = method.value == "glaze-app"
+            use_auto = bool(auto.value) and not glaze_app
+            if not use_auto and not glaze_app and not target.value.strip():
+                raise ValueError("set a target concept/style, or enable auto")
             ensure_models(use_auto)
             cfg = build_config()
-            out_path = Path("outputs") / f"batch-{mode.value}-{int(time.time())}.zip"
+            out_path = Path("outputs") / f"batch-{method.value}-{int(time.time())}.zip"
             out_path.parent.mkdir(exist_ok=True)
             holder = {}
             progress_state = {"idx": 0, "total": 0, "name": ""}
@@ -357,13 +417,13 @@ def launch(
                 try:
                     app = ShadePipeline(
                         state["pipe"], state["vae"], state["lpips"], cfg,
-                        analyzers=state["analyzers"],
+                        analyzers=state["analyzers"], scheduler=state["scheduler"],
                     )
                     buf = io.StringIO()
                     with redirect_stdout(buf):
                         res = shade_zip(
                             app, str(zip_path), str(out_path),
-                            target=None if use_auto else target.value.strip(),
+                            target=None if (use_auto or glaze_app) else target.value.strip(),
                             auto=use_auto,
                             progress=cb,
                         )
@@ -432,7 +492,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, source, auto, label_note, mode, mode_note, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, slicing, slicing_help, debug, run, download])
+    left = W.VBox([upload, target, source, auto, label_note, method, method_note, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, slicing, slicing_help, debug, run, download])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
@@ -440,4 +500,4 @@ def launch(
     tabs.set_title(0, "Single image")
     tabs.set_title(1, "Bulk ZIP")
     display(title, log_box, tabs)
-    on_mode()
+    on_method()

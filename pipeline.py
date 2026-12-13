@@ -13,6 +13,7 @@ from .core import (
     fit_short_side,
     image_to_tensor,
 )
+from .glaze_core import GlazeAppOptimizer
 from .metadata import alt_text_for, load_rgb_with_exif, save_protected
 from .models import make_img2img, make_target, target_prompt
 from .targets import TargetTable
@@ -37,8 +38,10 @@ class ShadePipeline:
         img2img=None,
         analyzers: Optional[Tuple] = None,
         target_table: Optional[TargetTable] = None,
+        scheduler=None,
     ):
         self.pipe = pipe
+        self.scheduler = scheduler
         self.vae = vae
         self.lpips_fn = lpips_fn
         self.config = config or ShadeConfig()
@@ -83,6 +86,76 @@ class ShadePipeline:
             candidate_embs=candidate_embs,
         )
 
+    def _shade_glaze_app(self, image: Image.Image, steps: int | None = None) -> ShadeResult:
+        cfg = replace(self.config, steps=steps) if steps is not None else self.config
+        small = fit_short_side(image, cfg.size)
+        source_t = image_to_tensor(small, self.device, self.dtype)
+        scheduler = self.scheduler
+        if scheduler is None and self.pipe is not None:
+            scheduler = self.pipe.scheduler
+        if scheduler is None:
+            raise ValueError("Glaze app mode needs a DDPM scheduler (or a diffusion pipeline)")
+        opt = GlazeAppOptimizer(self.vae, scheduler, self.lpips_fn, cfg)
+        adv = opt.optimize(source_t, full_size=(image.height, image.width))
+        out = composite_full_resolution(image, source_t, adv)
+        return ShadeResult(
+            image=out,
+            concept=None,
+            target="untargeted (Glaze 2.2 app)",
+            alt_text="",
+            steps=cfg.steps,
+        )
+
+    def _shade_glaze_research(
+        self,
+        image: Image.Image,
+        target: str | None = None,
+        source_concept: str | None = None,
+        prompt: str | None = None,
+        auto: bool = True,
+        steps: int | None = None,
+    ) -> ShadeResult:
+        cfg = replace(self.config, steps=steps) if steps is not None else self.config
+        small = fit_short_side(image, cfg.size)
+        if target is None:
+            if not self.analyzers:
+                raise ValueError("Glaze research mode needs a target style or analyzers for auto-selection")
+            clip_adapter = self.analyzers[2]
+            target = choose_target(
+                source_concept or "artwork",
+                cfg.glaze_style_candidates,
+                clip_adapter,
+            )
+        if prompt is None:
+            low = target.lower()
+            prompt = target if low.startswith(("a ", "an ", "the ")) else f"a painting in the style of {target}"
+        pipe = self.img2img or (make_img2img(self.pipe) if self.pipe is not None else None)
+        if pipe is None:
+            raise ValueError("Glaze research mode needs an img2img pipeline")
+        target_img = make_target(
+            pipe,
+            prompt,
+            source=small,
+            mode="img2img",
+            size=cfg.size,
+            steps=cfg.target_steps,
+            strength=cfg.target_strength,
+            seed=cfg.seed,
+        )
+        target_img = target_img.resize(small.size, Image.Resampling.BILINEAR)
+        source_t = image_to_tensor(small, self.device, self.dtype)
+        target_t = image_to_tensor(target_img, self.device, self.dtype)
+        opt = LatentOptimizer(self.vae, self.lpips_fn, cfg)
+        adv = opt.optimize(source_t, target_t, full_size=(image.height, image.width))
+        out = composite_full_resolution(image, source_t, adv)
+        return ShadeResult(
+            image=out,
+            concept=None,
+            target=target,
+            alt_text="",
+            steps=cfg.steps,
+        )
+
     def shade_with_info(
         self,
         image: Image.Image,
@@ -93,6 +166,17 @@ class ShadePipeline:
         auto: bool = True,
         steps: int | None = None,
     ) -> ShadeResult:
+        if self.config.family == "glaze":
+            if self.config.glaze_mode == "app":
+                return self._shade_glaze_app(image, steps)
+            return self._shade_glaze_research(
+                image,
+                target=target,
+                source_concept=source_concept,
+                prompt=prompt,
+                auto=auto,
+                steps=steps,
+            )
         small = fit_short_side(image, self.config.size)
         concept = source_concept
         if concept is None and auto and target is None:

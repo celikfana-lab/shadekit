@@ -7,7 +7,17 @@ from dataclasses import replace
 from pathlib import Path
 
 from .app_presets import app_config, paper_config
+from .glaze_presets import glaze_app_config, glaze_research_config
 from .config import ShadeConfig
+
+METHODS = ("nightshade-app", "nightshade-paper", "glaze-app", "glaze-research")
+
+
+def _resolve_method(args) -> tuple[str, str]:
+    if getattr(args, "method", None):
+        family, variant = args.method.split("-", 1)
+        return family, variant
+    return "nightshade", ("paper" if args.mode == "paper" else "app")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -46,12 +56,14 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--target", default=None)
     b.add_argument("--auto", action="store_true")
     b.add_argument("--mode", choices=["app", "paper"], default="app")
+    b.add_argument("--method", choices=METHODS, default=None, help="nightshade-app/paper or glaze-app/research")
     b.add_argument("--preset", choices=["LOW", "DEFAULT", "HIGH"], default=None)
-    b.add_argument("--render-quality", type=int, default=0, choices=[0, 1, 2, 3])
+    b.add_argument("--render-quality", type=int, default=None, choices=[0, 1, 2, 3])
     b.add_argument("--optimizer", choices=["pgd", "adam"], default=None)
     b.add_argument("--steps", type=int, default=None)
     b.add_argument("--device", default="cuda")
     b.add_argument("--dtype", default="float16")
+    b.add_argument("--model", default=None)
     b.add_argument("--assets", default=None)
     b.add_argument("--lpips-checkpoint", default=None)
     b.add_argument("--debug", action="store_true")
@@ -65,8 +77,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--auto", action="store_true", help="auto-detect source/target if --target is omitted")
     s.add_argument("--out", default=None)
     s.add_argument("--mode", choices=["app", "paper"], default="app")
+    s.add_argument("--method", choices=METHODS, default=None, help="nightshade-app/paper or glaze-app/research")
     s.add_argument("--preset", choices=["LOW", "DEFAULT", "HIGH"], default=None)
-    s.add_argument("--render-quality", type=int, default=0, choices=[0, 1, 2, 3])
+    s.add_argument("--render-quality", type=int, default=None, choices=[0, 1, 2, 3])
     s.add_argument("--optimizer", choices=["pgd", "adam"], default=None)
     s.add_argument("--steps", type=int, default=None)
     s.add_argument("--budget", type=float, default=None)
@@ -75,17 +88,31 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--device", default="cuda")
     s.add_argument("--dtype", default="float16")
     s.add_argument("--style", action="store_true")
-    s.add_argument("--target-mode", default="img2img", choices=["img2img", "txt2img"])
+    s.add_argument("--target-mode", default=None, choices=["img2img", "txt2img"])
     s.add_argument("--no-mask", action="store_true", help="disable the target-difference mask")
     s.add_argument("--lpips-checkpoint", default=None, help="path to a trusted lpips_fn.p-style checkpoint")
     s.add_argument("--target-table", default=None, help="optional JSON target table (concepts + precompute_mapping)")
-    s.add_argument("--model", default="runwayml/stable-diffusion-v1-5")
+    s.add_argument("--model", default=None)
     s.add_argument("--assets", default=None, help="local asset dir containing base/base")
     s.add_argument("--log-every", type=int, default=0)
     s.add_argument("--debug", action="store_true")
     s.add_argument("--fast", action="store_true")
     s.add_argument("--no-slicing", action="store_true")
     return p
+
+
+def _make_config(family: str, variant: str, preset: str | None, render_quality: int | None) -> ShadeConfig:
+    if family == "glaze":
+        if variant == "app":
+            return glaze_app_config(preset or "DEFAULT", 1 if render_quality is None else render_quality)
+        if preset:
+            raise SystemExit("--preset is Glaze-app only")
+        return glaze_research_config()
+    if variant == "paper":
+        if preset:
+            raise SystemExit("--preset is Nightshade-app only")
+        return paper_config()
+    return app_config(preset, 0 if render_quality is None else render_quality) if preset else ShadeConfig()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -141,19 +168,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "batch":
         from .batch import shade_zip
-        from .models import load_analyzers, load_models
+        from .models import load_analyzers, load_glaze_app_models, load_models
         from .pipeline import ShadePipeline
 
-        if args.target is None and not args.auto:
+        family, variant = _resolve_method(args)
+        glaze_app = family == "glaze" and variant == "app"
+        if not glaze_app and args.target is None and not args.auto:
             raise SystemExit("provide --target, or --auto")
-        if args.mode == "paper" and args.preset:
-            raise SystemExit("--preset is app-mode only")
-        if args.mode == "paper":
-            cfg = paper_config()
-        elif args.preset:
-            cfg = app_config(args.preset, args.render_quality)
-        else:
-            cfg = ShadeConfig()
+        cfg = _make_config(family, variant, args.preset, args.render_quality)
         if args.steps is not None:
             cfg = replace(cfg, steps=args.steps)
         if args.optimizer is not None:
@@ -163,14 +185,26 @@ def main(argv: list[str] | None = None) -> int:
         if args.fast:
             cfg = replace(cfg, steps=min(cfg.steps, 150), lpips_every=2, resize_roundtrip=False)
 
-        pipe, vae, lpips_fn = load_models(
-            device=args.device, dtype=args.dtype,
-            lpips_checkpoint=args.lpips_checkpoint, asset_dir=args.assets,
-            attention_slicing=not args.no_slicing, vae_slicing=not args.no_slicing,
-        )
-        analyzers = load_analyzers(args.device, asset_dir=args.assets) if args.auto else None
-        app = ShadePipeline(pipe, vae, lpips_fn, cfg, analyzers=analyzers)
-        last = {"n": 0}
+        scheduler = None
+        if glaze_app:
+            _, vae, lpips_fn, scheduler = load_glaze_app_models(
+                model_id=args.model or "stabilityai/stable-diffusion-2-1-base",
+                device=args.device,
+                dtype=args.dtype,
+                lpips_checkpoint=args.lpips_checkpoint,
+                asset_dir=args.assets,
+            )
+            pipe = None
+            analyzers = None
+        else:
+            pipe, vae, lpips_fn = load_models(
+                args.model or "runwayml/stable-diffusion-v1-5",
+                device=args.device, dtype=args.dtype,
+                lpips_checkpoint=args.lpips_checkpoint, asset_dir=args.assets,
+                attention_slicing=not args.no_slicing, vae_slicing=not args.no_slicing,
+            )
+            analyzers = load_analyzers(args.device, asset_dir=args.assets) if args.auto else None
+        app = ShadePipeline(pipe, vae, lpips_fn, cfg, analyzers=analyzers, scheduler=scheduler)
         def progress(idx, total, name, elapsed):
             if total:
                 print(f"[{idx}/{total}] {name} ({elapsed:.1f}s)", flush=True)
@@ -181,21 +215,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "shade":
-        from .models import load_analyzers, load_models
+        from .models import load_analyzers, load_glaze_app_models, load_models
         from .pipeline import ShadePipeline
         from .targets import TargetTable
 
-        if args.target is None and not (args.auto or args.source_concept):
+        family, variant = _resolve_method(args)
+        glaze_app = family == "glaze" and variant == "app"
+        if not glaze_app and args.target is None and not (args.auto or args.source_concept):
             raise SystemExit("provide --target, or --auto to detect it")
 
-        if args.mode == "paper" and args.preset:
-            raise SystemExit("--preset is app-mode only; drop it for --mode paper")
-        if args.mode == "paper":
-            cfg = paper_config()
-        elif args.preset:
-            cfg = app_config(args.preset, args.render_quality)
-        else:
-            cfg = ShadeConfig()
+        cfg = _make_config(family, variant, args.preset, args.render_quality)
         if args.steps is not None:
             cfg = replace(cfg, steps=args.steps)
         if args.budget is not None:
@@ -206,21 +235,39 @@ def main(argv: list[str] | None = None) -> int:
             cfg = replace(cfg, eot=args.eot)
         if args.optimizer is not None:
             cfg = replace(cfg, optimizer=args.optimizer)
-        cfg = replace(cfg, target_mode=args.target_mode, mask=not args.no_mask, log_every=args.log_every)
+        if args.target_mode is not None:
+            cfg = replace(cfg, target_mode=args.target_mode)
+        if args.no_mask:
+            cfg = replace(cfg, mask=False)
+        cfg = replace(cfg, log_every=args.log_every)
         if args.debug:
             cfg = replace(cfg, debug=True)
-        pipe, vae, lpips_fn = load_models(
-            args.model,
-            device=args.device,
-            dtype=args.dtype,
-            lpips_checkpoint=args.lpips_checkpoint,
-            asset_dir=args.assets,
-            attention_slicing=not args.no_slicing,
-            vae_slicing=not args.no_slicing,
-        )
-        analyzers = load_analyzers(args.device, asset_dir=args.assets) if args.auto or args.target is None else None
-        table = TargetTable.from_json(args.target_table) if args.target_table else None
-        app = ShadePipeline(pipe, vae, lpips_fn, cfg, analyzers=analyzers, target_table=table)
+
+        scheduler = None
+        if glaze_app:
+            _, vae, lpips_fn, scheduler = load_glaze_app_models(
+                model_id=args.model or "stabilityai/stable-diffusion-2-1-base",
+                device=args.device,
+                dtype=args.dtype,
+                lpips_checkpoint=args.lpips_checkpoint,
+                asset_dir=args.assets,
+            )
+            pipe = None
+            analyzers = None
+            table = None
+        else:
+            pipe, vae, lpips_fn = load_models(
+                args.model or "runwayml/stable-diffusion-v1-5",
+                device=args.device,
+                dtype=args.dtype,
+                lpips_checkpoint=args.lpips_checkpoint,
+                asset_dir=args.assets,
+                attention_slicing=not args.no_slicing,
+                vae_slicing=not args.no_slicing,
+            )
+            analyzers = load_analyzers(args.device, asset_dir=args.assets) if args.auto or args.target is None else None
+            table = TargetTable.from_json(args.target_table) if args.target_table else None
+        app = ShadePipeline(pipe, vae, lpips_fn, cfg, analyzers=analyzers, target_table=table, scheduler=scheduler)
         dest = Path(args.out) if args.out else Path(args.image).with_name(Path(args.image).stem + "-protected.png")
         result = app.shade_file(
             args.image,

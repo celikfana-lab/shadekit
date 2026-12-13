@@ -1,12 +1,16 @@
-__version__ = "0.1.4"
+__version__ = "0.2.0"
 
-"""Clean-room Nightshade-style image protection (SD-1.5 latent + LPIPS).
+"""Clean-room Nightshade- and Glaze-style image protection.
 
-This is not a port of the proprietary binary; it is an independent
-implementation of the method described in arXiv:2310.13828.
+Nightshade follows arXiv:2310.13828; Glaze app mode follows the reverse-
+engineered 2.2 application path, and Glaze research mode follows the targeted
+style-transfer method in arXiv:2302.04222.  This is not a port of either
+proprietary binary.
 """
 
 from .config import ShadeConfig
+from .glaze_core import GlazeAppOptimizer
+from .glaze_presets import glaze_app_config, glaze_research_config
 from .core import (
     LatentOptimizer,
     apply_target_mask,
@@ -20,6 +24,9 @@ from .core import (
 
 __all__ = [
     "ShadeConfig",
+    "GlazeAppOptimizer",
+    "glaze_app_config",
+    "glaze_research_config",
     "LatentOptimizer",
     "apply_target_mask",
     "composite_full_resolution",

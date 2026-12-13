@@ -39,6 +39,35 @@ class ShadeConfig:
     log_every: int = 0
     debug: bool = False
 
+    # Family / method.  ``nightshade`` keeps the original target-concept
+    # pipeline.  ``glaze`` selects the reverse-engineered 2.2 app path or the
+    # paper-style targeted style path.
+    family: str = "nightshade"          # "nightshade" or "glaze"
+    glaze_mode: str = "app"             # "app" or "research"
+    glaze_noise_timestep: int = 50
+    glaze_eot_size: int = 512
+    glaze_init_scale: float = 0.01
+    glaze_lpips_grad_scale: float = 50.0
+    glaze_lpips_grad_clip: float = 0.01
+    glaze_style_candidates: tuple[str, ...] = (
+        "an oil painting by Vincent van Gogh",
+        "a cubist painting by Pablo Picasso",
+        "an impressionist painting by Claude Monet",
+        "a Renaissance portrait by Raphael",
+        "a surrealist painting by Salvador Dali",
+        "a watercolor landscape by J. M. W. Turner",
+        "a woodblock print by Hokusai",
+        "an Art Nouveau poster by Alphonse Mucha",
+        "a pop art painting by Roy Lichtenstein",
+        "a Baroque still life by Caravaggio",
+        "a Japanese ukiyo-e print by Hiroshige",
+        "a pointillist painting by Georges Seurat",
+        "an expressionist painting by Edvard Munch",
+        "a Fauvist painting by Henri Matisse",
+        "a Gothic oil painting by Hieronymus Bosch",
+        "a romantic landscape by Caspar David Friedrich",
+    )
+
     @classmethod
     def app(cls, level: str = "DEFAULT", render_quality: int = 0) -> "ShadeConfig":
         from .app_presets import app_config
@@ -50,3 +79,15 @@ class ShadeConfig:
         from .app_presets import paper_config
 
         return paper_config(lr=lr)
+
+    @classmethod
+    def glaze_app(cls, level: str = "DEFAULT", render_quality: int = 1) -> "ShadeConfig":
+        from .glaze_presets import glaze_app_config
+
+        return glaze_app_config(level, render_quality)
+
+    @classmethod
+    def glaze_research(cls, lr: float = 0.01) -> "ShadeConfig":
+        from .glaze_presets import glaze_research_config
+
+        return glaze_research_config(lr=lr)

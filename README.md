@@ -1,11 +1,17 @@
 # shadekit
 
-Clean-room, library-first implementation of the Nightshade-style latent-space
-image perturbation described in [arXiv:2310.13828](https://arxiv.org/abs/2310.13828).
+Clean-room, library-first implementation of Nightshade- and Glaze-style image
+protection.
+
+Nightshade follows [arXiv:2310.13828](https://arxiv.org/abs/2310.13828).
+Glaze app mode follows the reverse-engineered **Glaze 2.2** shipping path:
+untargeted VAE/diffusion round-trip + sign-PGD + LPIPS. Glaze research mode
+follows the paper's targeted style-transfer method
+([arXiv:2302.04222](https://arxiv.org/abs/2302.04222)).
 
 `shadekit` is **not** affiliated with the University of Chicago, and it does
-**not** bundle or redistribute the Nightshade app, its models, or its encrypted
-target table. It implements the published method independently.
+**not** bundle or redistribute the Nightshade or Glaze apps, their models, or
+their encrypted assets. It implements the methods independently.
 
 ## What it does
 
@@ -22,9 +28,23 @@ image -> BLIP caption -> NLTK nouns -> CLIP concept
       -> full-resolution output + ALT sidecar
 ```
 
+## Methods at a glance
+
+| Method | Target | Optimizer | Default | Use it for |
+|---|---|---|---|---|
+| `nightshade-app` | concept → img2img | PGD | 100 steps | targeted poison, app-like |
+| `nightshade-paper` | concept → txt2img | Adam | 500 steps | Nightshade paper approximation |
+| `glaze-app` | **none** (untargeted) | sign-PGD | 150 steps | what Glaze 2.2 actually runs |
+| `glaze-research` | style prompt → img2img | Adam | 500 steps | paper-style targeted Glaze |
+
+Glaze app mode is not the paper algorithm. It maximizes the distance between a
+stochastic VAE/diffusion round-trip of the protected image and the same
+round-trip of the original, with an LPIPS clamp. Glaze research mode builds a
+style-transferred target and matches its latent, which is the paper's design.
+
 ## Features
 
-- BLIP caption → NLTK POS filter → CLIP concept ranking
+- Nightshade: BLIP caption → NLTK POS filter → CLIP concept ranking
 - CLIP-neighbour target selection (ranks 5–10, deterministic seed)
 - optional source→target table, including 178×512 embeddings
 - SD-1.5 **img2img** (app-style) or **txt2img** (paper-style) target
@@ -37,6 +57,8 @@ image -> BLIP caption -> NLTK nouns -> CLIP concept
 - optional app CLIP/BLIP and `lpips_fn.p` loading from a local asset folder
 - asset ZIP ingest and manifest download
 - BYOK decryption for a user-supplied `full_asset3.p`
+- Glaze 2.2 app mode: untargeted VAE round-trip at t=50, exact recovered presets
+- Glaze research mode: style prompt → img2img target → Adam latent matching
 - rate-limited Danbooru test-image fetcher (bring your own user agent)
 
 ## Install
@@ -56,21 +78,56 @@ pip install git+https://github.com/openai/CLIP.git
 
 ## Which mode should I use?
 
-**Paper mode is the quality setting.** It uses Adam, 500 steps, a text-only
-target and no mask, which is closest to the paper and usually the strongest
-poison — but it is the slowest. App mode is faster and more stealthy. Neither
-is a guarantee; measure on your own images.
+- **Glaze 2.2 app** if you want to reproduce what the current Glaze GUI does.
+  It is untargeted, fast, and needs only a VAE.
+- **Glaze research** if you want the paper's targeted style-cloak design and
+  can afford Adam/500 steps plus a style-transfer target.
+- **Nightshade app/paper** for the concept-to-target poison.
 
-## App mode vs paper mode
+There is no guarantee. Measure on your own images and keep expectations
+calibrated: Glaze 2.2 is not the paper, and the paper's numbers do not transfer
+to every image or model.
+
+## Glaze app vs Glaze research
 
 ```python
 from shadekit import ShadeConfig
 
-cfg = ShadeConfig.app(level="DEFAULT", render_quality=0)  # app: PGD, img2img, mask, 100 steps
-cfg = ShadeConfig.paper()                                # paper: Adam, txt2img, no mask, 500 steps
+cfg = ShadeConfig.glaze_app(level="DEFAULT", render_quality=1)  # 150 steps, LPIPS .022
+cfg = ShadeConfig.glaze_research()                              # Adam, 500, LPIPS .05
 ```
 
-| | App | Paper |
+| | Glaze 2.2 app | Glaze research |
+|---|---|---|
+| objective | untargeted VAE round-trip distance | match style-transferred target latent |
+| target | none | style prompt → img2img |
+| optimizer | sign-PGD | Adam |
+| steps | 80 / 150 / 150 / 300 (+50 HIGH) | 500 |
+| LPIPS | .012 / .022 / .07 | .05 |
+| lr | .01 / .01 / .03 | .01 (not specified by paper) |
+| mask | never | never |
+| models | SD-2.1 VAE + LPIPS | SD-1.5 + img2img + LPIPS |
+
+```bash
+# what Glaze 2.2 actually runs
+shadekit shade art.png --method glaze-app --preset DEFAULT
+
+# paper-style targeted Glaze
+shadekit shade art.png --method glaze-research   --target "an oil painting by Vincent van Gogh"
+```
+
+Details: [docs/glaze-app-vs-research.md](docs/glaze-app-vs-research.md).
+
+## Nightshade app vs paper mode
+
+```python
+from shadekit import ShadeConfig
+
+cfg = ShadeConfig.app(level="DEFAULT", render_quality=0)  # PGD, img2img, mask, 100 steps
+cfg = ShadeConfig.paper()                                # Adam, txt2img, no mask, 500 steps
+```
+
+| | Nightshade app | Nightshade paper |
 |---|---|---|
 | optimizer | PGD | Adam |
 | steps | 100–700 | 500 |
@@ -87,14 +144,18 @@ shadekit shade my-art.png --target cat --mode app --preset DEFAULT
 shadekit shade my-art.png --target cat --mode paper --lr 0.01
 ```
 
-Paper mode is still approximate: the paper doesn’t publish Adam’s learning
-rate, and `shadekit` keeps the short-side resize rather than a strict 512×512
-square crop.
+Nightshade paper mode is still approximate: the paper doesn’t publish Adam’s
+learning rate, and `shadekit` keeps the short-side resize rather than a strict
+512×512 square crop.
 
 ## Speed
 
-The optimiser already caches target latents, batches EOT crops, and avoids
-per-step host syncs. The remaining knobs:
+Glaze app mode is much lighter: it loads only the SD-2.1 VAE, scheduler and
+LPIPS, and does not run a UNet, CLIP or BLIP. On a T4/P100 it is typically
+faster than the Nightshade pipeline.
+
+The Nightshade/research optimiser already caches target latents, batches EOT
+crops, and avoids per-step host syncs. The remaining knobs:
 
 | Knob | Effect |
 |---|---|
@@ -133,18 +194,29 @@ from shadekit.colab_ui import launch
 launch()
 ```
 
-First run logs are normal: it downloads SD-1.5 (~4 GB) and BLIP/CLIP (~1.6 GB);
-warnings about `torchao`, `torch_dtype`, `pretrained`, or HF auth are harmless.
+First-run downloads depend on the selected method: Glaze app mode loads only the
+SD-2.1 VAE/LPIPS (under 1 GB), while Nightshade and Glaze research load SD-1.5
+(~4 GB) and optionally BLIP/CLIP (~1.6 GB). Warnings about `torchao`,
+`torch_dtype`, `pretrained`, or HF auth are harmless.
 
-The UI distinguishes **Concept** (what the image is) from **Target** (what the
-poison points to). The optional **Source tag** fills the concept/ALT field; if
-it is empty and auto is off, Concept shows `—`.
+The UI has a **Method** switch:
+
+- **Glaze 2.2 app** — untargeted VAE round-trip, sign-PGD, no target. Only the
+  VAE/LPIPS controls are active.
+- **Glaze research** — target style prompt, style-transfer img2img target,
+  Adam 500, LPIPS .05.
+- **Nightshade app** — concept → img2img, PGD, target mask.
+- **Nightshade paper** — concept → txt2img, Adam 500, no mask.
+
+For Nightshade the UI distinguishes **Concept** (what the image is) from
+**Target** (what the poison points to). The optional **Source tag** fills the
+concept/ALT field; if it is empty and auto is off, Concept shows `—`.
 
 The UI gives you:
 
 - upload / preview original + protected art
-- mode switch: App (PGD/img2img) or Paper (Adam/txt2img)
-- intensity, render quality, optimizer, steps, LPIPS budget, mask
+- method switch: Glaze app/research or Nightshade app/paper
+- intensity, render quality, optimizer, steps, LPIPS budget, mask (where relevant)
 - optional auto concept/target
 - a live elapsed timer and total shading time
 - **Bulk ZIP** tab: upload a ZIP of your art, watch the image progress bar (
@@ -172,8 +244,22 @@ print(result.concept, result.target)
 print(result.alt_text)
 ```
 
+Glaze 2.2 app mode is lighter and does not need a target or BLIP/CLIP:
+
+```python
+from shadekit import ShadeConfig
+from shadekit.models import load_glaze_app_models
+from shadekit.pipeline import ShadePipeline
+
+_, vae, lpips_fn, scheduler = load_glaze_app_models(device="cuda", dtype="float16")
+cfg = ShadeConfig.glaze_app(level="DEFAULT", render_quality=1)
+app = ShadePipeline(None, vae, lpips_fn, cfg, scheduler=scheduler)
+app.shade_file("my-art.png", "my-art-glaze-app.png")
+```
+
 `shade_file` copies EXIF, normalises orientation, and writes
-`my-art-protected.png.txt` with the suggested ALT tag.
+`my-art-protected.png.txt` when an ALT tag exists. Glaze app/research outputs do
+not invent one.
 
 ## CLI
 
@@ -192,6 +278,13 @@ shadekit shade my-art.png --target cat \
 
 # auto concept + target
 shadekit shade my-art.png --auto --preset DEFAULT
+
+# what Glaze 2.2 actually runs (untargeted, no target needed)
+shadekit shade my-art.png --method glaze-app --preset DEFAULT
+
+# paper-style targeted Glaze
+shadekit shade my-art.png --method glaze-research \
+  --target "an oil painting by Vincent van Gogh"
 ```
 
 ## Bulk ZIP
@@ -232,6 +325,24 @@ with an `Images` progress bar and elapsed timer.
 
 `HIGH` adds 200 steps. The fresh-app default is `DEFAULT` + quality 0:
 100 steps, eot 1, penalty 1000.
+
+### Glaze 2.2 presets
+
+| Level | LPIPS | lr |
+|---|---:|---:|
+| LOW | 0.012 | 0.01 |
+| DEFAULT | 0.022 | 0.01 |
+| HIGH | 0.070 | 0.03 |
+
+| Render quality | eot | steps |
+|---:|---:|---:|
+| 0 | 1 | 80 |
+| 1 | 1 | 150 |
+| 2 | 2 | 150 |
+| 3 | 2 | 300 |
+
+`HIGH` adds 50 steps. The Glaze GUI default is `DEFAULT` + quality 1:
+150 steps, eot 1, LPIPS .022. Glaze research uses Adam/500/LPIPS .05 instead.
 
 ## Assets
 
@@ -276,9 +387,10 @@ use files you trust.
 python -m unittest discover -s shadekit/tests -v
 ```
 
-The tests use a fake VAE and fake LPIPS so they run on CPU without SD-1.5. They
-cover shapes, target-latent caching, EOT batching, mask fallbacks, EXIF/ALT,
-presets, Adam, the CLIP rank rule, 178×512 embeddings, and asset ingest.
+The tests use fake VAE/LPIPS/scheduler objects so they run on CPU without
+SD-1.5. They cover shapes, target-latent caching, EOT batching, mask fallbacks,
+EXIF/ALT, Nightshade and Glaze presets, Adam, the Glaze app round-trip budget,
+the CLIP rank rule, 178×512 embeddings, and asset ingest.
 
 ## Limitations
 
