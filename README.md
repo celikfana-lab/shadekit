@@ -15,10 +15,11 @@ their encrypted assets. It implements the methods independently.
 
 ## What it does
 
-Given an image, `shadekit` optimises a small perturbation so that the image's
-SD-1.5 VAE latent moves toward a target concept while staying visually close
-under an LPIPS budget. The result is an image intended to be less useful as
-training data for a text-to-image model.
+`shadekit` optimises a small perturbation on an image so it is less useful as
+training data for a text-to-image model, while staying visually close under an
+LPIPS budget. It contains two independent families:
+
+**Nightshade-style** — concept-to-target:
 
 ```text
 image -> BLIP caption -> NLTK nouns -> CLIP concept
@@ -28,7 +29,25 @@ image -> BLIP caption -> NLTK nouns -> CLIP concept
       -> full-resolution output + ALT sidecar
 ```
 
+**Glaze-style** — two very different paths:
+
+```text
+Glaze app:      image -> VAE encode -> DDPM noise t=50 -> decode
+                       -> untargeted distance + LPIPS clamp -> sign-PGD
+
+Glaze research: image + style prompt -> img2img target
+                       -> VAE-latent match -> Adam + LPIPS penalty
+```
+
+The Glaze app path has **no target concept** and **no mask**. It is the path the
+shipped 2.2 GUI actually runs. The research path is the paper-shaped targeted
+design; see [docs/glaze-app-vs-research.md](docs/glaze-app-vs-research.md).
+
 ## Methods at a glance
+
+> **Status:** v0.2.0, 35 CPU tests passing. Glaze app mode is a clean-room
+> reimplementation, not a byte-identical port. Real T4/P100/Colab execution is
+> still unverified. See [Limitations](#limitations-and-known-gaps).
 
 | Method | Target | Optimizer | Default | Use it for |
 |---|---|---|---|---|
@@ -196,10 +215,10 @@ from shadekit.colab_ui import launch
 launch()
 ```
 
-First-run downloads depend on the selected method: Glaze app mode loads only the
-SD-2.1 VAE/LPIPS (under 1 GB), while Nightshade and Glaze research load SD-1.5
-(~4 GB) and optionally BLIP/CLIP (~1.6 GB). Warnings about `torchao`,
-`torch_dtype`, `pretrained`, or HF auth are harmless.
+First-run downloads depend on the selected method: Glaze app mode normally
+loads only the SD-2.1 VAE, scheduler and LPIPS (roughly 1 GB), while Nightshade
+and Glaze research load SD-1.5 (~4 GB) and optionally BLIP/CLIP (~1.6 GB).
+Warnings about `torchao`, `torch_dtype`, `pretrained`, or HF auth are harmless.
 
 The UI has a **Method** switch:
 
@@ -226,6 +245,34 @@ The UI gives you:
 - download link/button
 
 Models load on the first run; the timer counts only the shading step.
+
+### T4 smoke test
+
+For the fastest Colab check, use Glaze app mode and 10 steps:
+
+```python
+from shadekit.colab_ui import launch
+launch()
+# Method: Glaze 2.2 app
+# Intensity: DEFAULT
+# Render quality: 1
+# Steps: 10
+```
+
+Expected first-run download: SD-2.1 VAE + VGG LPIPS, no BLIP/CLIP. If the VGG
+LPIPS download is a problem, pass the exact app critic:
+
+```python
+launch(lpips_checkpoint="/content/path/to/lpips_fn.p")
+```
+
+Or run the same test from the CLI:
+
+```bash
+shadekit shade art.png --method glaze-app --steps 10
+```
+
+Once that works, repeat at the real default 150 steps.
 
 ## Quick start
 
@@ -390,16 +437,36 @@ python -m unittest discover -s shadekit/tests -v
 ```
 
 The tests use fake VAE/LPIPS/scheduler objects so they run on CPU without
-SD-1.5. They cover shapes, target-latent caching, EOT batching, mask fallbacks,
-EXIF/ALT, Nightshade and Glaze presets, Adam, the Glaze app round-trip budget,
-the CLIP rank rule, 178×512 embeddings, and asset ingest.
+SD-1.5. There are 35 tests covering shapes, target-latent caching, EOT batching,
+mask fallbacks, EXIF/ALT, Nightshade and Glaze presets, Adam, the Glaze app
+round-trip budget, both Glaze pipeline branches, the CLIP rank rule, 178×512
+embeddings, and asset ingest.
 
-## Limitations
+What the tests do **not** cover: real CUDA kernels, real SD weights, actual
+Colab ipywidgets behaviour, or end-to-end poison effectiveness.
 
-- No end-to-end poison benchmark is included. “Effective” is an empirical
-  claim that requires training runs, not a property of the code.
-- The default HF BLIP/CLIP are not the app’s exact pickles; exact loading is
-  opt-in from `--assets`.
+## Limitations and known gaps
+
+- **Glaze research is approximate.** The paper uses 1,119 candidate styles and a
+  50–75 percentile centroid rule. `shadekit` uses 16 built-in style prompts plus
+  CLIP ranking, or your explicit target. The paper does not publish Adam’s exact
+  learning rate; `.01` is a starting point.
+- **Glaze app is clean-room.** It follows the recovered 2.2 objective, presets,
+  EOT geometry, noise timestep, LPIPS clamp and sign-PGD update, but it is not a
+  byte-identical port. Default LPIPS is VGG16; the app’s exact pickled
+  `lpips_fn.p` is opt-in via `--lpips-checkpoint`.
+- **Exact app assets are not bundled.** No `full_asset2.p`, no `base2` snapshot,
+  no app `lpips_fn.p`. Use `--assets` / `--lpips-checkpoint` with files you are
+  allowed to use.
+- **No real GPU test yet.** The T4/P100 path, VRAM use, and Colab widget runtime
+  are unverified. The tests are CPU fakes.
+- **No per-step UI progress.** The Colab UI shows elapsed/total time; it does
+  not yet render the app’s `glazetp` progress.
+- **Output naming is not app-identical.** The app writes
+  `-protected-intensity-<LEVEL>-V2`; `shadekit` writes the path you give it.
+  EXIF is preserved, but ALT is not invented for Glaze app/research.
+- **No effectiveness benchmark.** “Effective” requires fine-tune + attack
+  experiments, not just a successful forward pass.
 - TPU is not supported. The per-image loop is latency-bound; use a CUDA GPU.
 - This is a research/educational tool. Use it on images you own or are allowed
   to modify, and check the law and platform terms where you live.
@@ -412,6 +479,17 @@ the CLIP rank rule, 178×512 embeddings, and asset ingest.
   author={Shan, Shawn and Ding, Wenxin and Passananti, Josephine and Wu, Stanley and Zheng, Haitao and Zhao, Ben Y.},
   booktitle={IEEE Symposium on Security and Privacy},
   year={2024}
+}
+```
+
+Glaze:
+
+```bibtex
+@inproceedings{shan2023glaze,
+  title={Glaze: Protecting Artists from Style Mimicry by Text-to-Image Models},
+  author={Shan, Shawn and Cryan, Jenna and Wenger, Emily and Zheng, Haitao and Hanocka, Rana and Zhao, Ben Y.},
+  booktitle={USENIX Security Symposium},
+  year={2023}
 }
 ```
 
