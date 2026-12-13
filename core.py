@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import random
-from typing import Dict, Optional, Tuple
+from typing import Callable, Dict, Optional, Tuple
 
 import numpy as np
 import torch
@@ -176,6 +176,7 @@ class LatentOptimizer:
         source: torch.Tensor,
         target: torch.Tensor,
         full_size: tuple[int, int] | None = None,
+        on_step: Optional[Callable] = None,
     ) -> torch.Tensor:
         cfg = self.config
         if source.shape != target.shape:
@@ -274,6 +275,11 @@ class LatentOptimizer:
 
             if cfg.log_every and (i % cfg.log_every == 0 or i == cfg.steps - 1):
                 print(f"step {i:4d}  latent={latent_loss.item():.4f}  lpips={lp.mean().item():.4f}")
+
+            if on_step is not None and (i % max(1, cfg.steps // 8) == 0 or i == cfg.steps - 1):
+                with torch.no_grad():
+                    preview = torch.clamp(modifier.to(base.dtype) + base, -1, 1)
+                on_step(i + 1, cfg.steps, preview)
 
         with torch.no_grad():
             out = torch.clamp(modifier.to(base.dtype) + base, -1, 1)

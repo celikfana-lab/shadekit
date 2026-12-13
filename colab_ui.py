@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import queue
 import time
 import traceback
 from contextlib import redirect_stdout
@@ -31,6 +32,7 @@ def launch(
     from IPython.display import FileLink, display
 
     state = {"pipe": None, "vae": None, "lpips": None, "analyzers": None, "scheduler": None, "kind": None}
+    events: queue.Queue = queue.Queue()
     last = {"path": None}
 
     title = W.HTML(
@@ -216,9 +218,32 @@ def launch(
     def show_think(visuals):
         with think_out:
             think_out.clear_output()
+        while not events.empty():
+            try:
+                events.get_nowait()
+            except queue.Empty:
+                break
             for title, image in visuals.items():
                 display(W.HTML(f"<div style='margin:10px 0 4px;color:#333'><b>{title}</b></div>"))
                 display(W.Image(value=pil_png_bytes(image), width=340))
+
+    def render_event(event):
+        with think_out:
+            text = event.get("text")
+            title = event.get("title")
+            if text:
+                display(W.HTML(f"<div style='margin:8px 0;color:#333'><b>{text}</b></div>"))
+            if title and event.get("image") is not None:
+                display(W.HTML(f"<div style='margin:10px 0 4px;color:#333'><b>{title}</b></div>"))
+                display(W.Image(value=pil_png_bytes(event["image"]), width=340))
+
+    def drain_events():
+        while True:
+            try:
+                event = events.get_nowait()
+            except queue.Empty:
+                return
+            render_event(event)
 
     def current_upload():
         if not upload.value:
@@ -342,6 +367,11 @@ def launch(
             out.clear_output()
         with think_out:
             think_out.clear_output()
+        while not events.empty():
+            try:
+                events.get_nowait()
+            except queue.Empty:
+                break
         try:
             path = current_upload()
             if path is None:
@@ -362,6 +392,10 @@ def launch(
                         state["pipe"], state["vae"], state["lpips"], cfg,
                         analyzers=state["analyzers"], scheduler=state["scheduler"],
                     )
+                    def emit(event):
+                        holder["events"] = holder.get("events", 0) + 1
+                        events.put(event)
+
                     buf = io.StringIO()
                     with redirect_stdout(buf):
                         res = app.shade_file(
@@ -370,6 +404,7 @@ def launch(
                             source_concept=source.value.strip() or None,
                             auto=use_auto,
                             visualize=bool(see_think.value),
+                            progress=emit if see_think.value else None,
                         )
                     holder["result"] = res
                     holder["log"] = buf.getvalue()
@@ -381,9 +416,11 @@ def launch(
             th = Thread(target=work, daemon=True)
             th.start()
             while th.is_alive():
+                drain_events()
                 elapsed.value = f"Elapsed: <b>{time.time() - t0:.1f} s</b>"
                 time.sleep(0.4)
             th.join()
+            drain_events()
             took = time.time() - t0
             elapsed.value = f"Elapsed: <b>{took:.1f} s</b>"
             total.value = f"Total shading time: <b>{took:.1f} s</b>"
@@ -395,7 +432,7 @@ def launch(
                 return
 
             res = holder["result"]
-            if see_think.value:
+            if see_think.value and not holder.get("events"):
                 show_think(res.visuals)
             before.value = png_bytes(path)
             after.value = out_path.read_bytes()

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import random
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 import torch
 import torch.nn.functional as F
@@ -97,7 +97,8 @@ class GlazeAppOptimizer:
 
     # -- main loop ----------------------------------------------------------
 
-    def optimize(self, source: torch.Tensor, full_size: Optional[Tuple[int, int]] = None) -> torch.Tensor:
+    def optimize(self, source: torch.Tensor, full_size: Optional[Tuple[int, int]] = None,
+                 on_step: Optional[Callable] = None) -> torch.Tensor:
         cfg = self.config
         r_range, c_range, eot, long_width, square = self._geometry(source)
         gen = torch.Generator(device=source.device).manual_seed(int(cfg.seed or 0))
@@ -142,6 +143,11 @@ class GlazeAppOptimizer:
                     cfg.lpips_budget,
                 )
             modifier.requires_grad_(True)
+
+            if on_step is not None and (step % max(1, cfg.steps // 8) == 0 or step == cfg.steps - 1):
+                with torch.no_grad():
+                    preview = torch.clamp(modifier.to(source.dtype) + source, -1.0, 1.0)
+                on_step(step + 1, cfg.steps, preview)
 
             if cfg.debug and (step % max(1, cfg.log_every or 1) == 0 or step == cfg.steps - 1):
                 print(

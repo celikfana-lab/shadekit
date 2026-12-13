@@ -13,6 +13,7 @@ from .core import (
     fit_short_side,
     image_to_tensor,
     perturbation_preview,
+    tensor_to_image,
 )
 from .glaze_core import GlazeAppOptimizer
 from .metadata import alt_text_for, load_rgb_with_exif, save_protected
@@ -28,6 +29,20 @@ class ShadeResult:
     alt_text: str
     steps: int
     visuals: dict[str, Image.Image] = field(default_factory=dict)
+
+
+def _step_callback(progress, label: str):
+    if progress is None:
+        return None
+
+    def cb(step, total, tensor):
+        progress({
+            "phase": "step",
+            "title": f"{label} — step {step} of {total}",
+            "image": tensor_to_image(tensor),
+        })
+
+    return cb
 
 
 class ShadePipeline:
@@ -88,7 +103,8 @@ class ShadePipeline:
             candidate_embs=candidate_embs,
         )
 
-    def _shade_glaze_app(self, image: Image.Image, steps: int | None = None, visualize: bool = False) -> ShadeResult:
+    def _shade_glaze_app(self, image: Image.Image, steps: int | None = None, visualize: bool = False,
+                         progress=None) -> ShadeResult:
         cfg = replace(self.config, steps=steps) if steps is not None else self.config
         small = fit_short_side(image, cfg.size)
         source_t = image_to_tensor(small, self.device, self.dtype)
@@ -97,8 +113,14 @@ class ShadePipeline:
             scheduler = self.pipe.scheduler
         if scheduler is None:
             raise ValueError("Glaze app mode needs a DDPM scheduler (or a diffusion pipeline)")
+        if progress:
+            progress({"phase": "status", "text": "Reading the image and preparing the protective texture…"})
         opt = GlazeAppOptimizer(self.vae, scheduler, self.lpips_fn, cfg)
-        adv = opt.optimize(source_t, full_size=(image.height, image.width))
+        adv = opt.optimize(
+            source_t,
+            full_size=(image.height, image.width),
+            on_step=_step_callback(progress, "Adding the invisible protective texture"),
+        )
         out = composite_full_resolution(image, source_t, adv)
         visuals = {}
         if visualize:
@@ -107,6 +129,8 @@ class ShadePipeline:
                 "Perturbation — the invisible change being added (amplified 8×; gray = no change)": perturbation_preview(source_t, adv),
                 "Protected output — what gets saved": out,
             }
+        if progress:
+            progress({"phase": "final", "title": "Final protected image", "image": out})
         return ShadeResult(
             image=out,
             concept=None,
@@ -125,6 +149,7 @@ class ShadePipeline:
         auto: bool = True,
         steps: int | None = None,
         visualize: bool = False,
+        progress=None,
     ) -> ShadeResult:
         cfg = replace(self.config, steps=steps) if steps is not None else self.config
         small = fit_short_side(image, cfg.size)
@@ -143,6 +168,8 @@ class ShadePipeline:
         pipe = self.img2img or (make_img2img(self.pipe) if self.pipe is not None else None)
         if pipe is None:
             raise ValueError("Glaze research mode needs an img2img pipeline")
+        if progress:
+            progress({"phase": "status", "text": f"I'm generating a style target: {target}"})
         target_img = make_target(
             pipe,
             prompt,
@@ -154,10 +181,15 @@ class ShadePipeline:
             seed=cfg.seed,
         )
         target_img = target_img.resize(small.size, Image.Resampling.BILINEAR)
+        if progress:
+            progress({"phase": "target", "title": f"Style target — {target}", "image": target_img, "detail": prompt})
         source_t = image_to_tensor(small, self.device, self.dtype)
         target_t = image_to_tensor(target_img, self.device, self.dtype)
         opt = LatentOptimizer(self.vae, self.lpips_fn, cfg)
-        adv = opt.optimize(source_t, target_t, full_size=(image.height, image.width))
+        adv = opt.optimize(
+            source_t, target_t, full_size=(image.height, image.width),
+            on_step=_step_callback(progress, "Matching the artwork to the style target"),
+        )
         out = composite_full_resolution(image, source_t, adv)
         visuals = {}
         if visualize:
@@ -167,6 +199,8 @@ class ShadePipeline:
                 "Perturbation — the invisible change being added (amplified 8×; gray = no change)": perturbation_preview(source_t, adv),
                 "Protected output — what gets saved": out,
             }
+        if progress:
+            progress({"phase": "final", "title": "Final protected image", "image": out})
         return ShadeResult(
             image=out,
             concept=None,
@@ -186,10 +220,11 @@ class ShadePipeline:
         auto: bool = True,
         steps: int | None = None,
         visualize: bool = False,
+        progress=None,
     ) -> ShadeResult:
         if self.config.family == "glaze":
             if self.config.glaze_mode == "app":
-                return self._shade_glaze_app(image, steps, visualize=visualize)
+                return self._shade_glaze_app(image, steps, visualize=visualize, progress=progress)
             return self._shade_glaze_research(
                 image,
                 target=target,
@@ -198,8 +233,11 @@ class ShadePipeline:
                 auto=auto,
                 steps=steps,
                 visualize=visualize,
+                progress=progress,
             )
         small = fit_short_side(image, self.config.size)
+        if progress:
+            progress({"phase": "status", "text": "Reading the image and looking for the main concept…"})
         concept = source_concept
         if concept is None and auto and target is None:
             concept = self._detect_concept(small)
@@ -215,6 +253,8 @@ class ShadePipeline:
         if mode == "img2img" and self.img2img is None:
             self.img2img = make_img2img(self.pipe)
         target_pipe = self.img2img if mode == "img2img" else self.pipe
+        if progress:
+            progress({"phase": "status", "text": f"I'm generating a target image of: {target}"})
         target_img = make_target(
             target_pipe,
             prompt,
@@ -226,13 +266,18 @@ class ShadePipeline:
             seed=self.config.seed,
         )
         target_img = target_img.resize(small.size, Image.Resampling.BILINEAR)
+        if progress:
+            progress({"phase": "target", "title": f"Target image — {target}", "image": target_img, "detail": prompt})
 
         source_t = image_to_tensor(small, self.device, self.dtype)
         target_t = image_to_tensor(target_img, self.device, self.dtype)
 
         cfg = replace(self.config, steps=steps) if steps is not None else self.config
         opt = LatentOptimizer(self.vae, self.lpips_fn, cfg)
-        adv = opt.optimize(source_t, target_t, full_size=(image.height, image.width))
+        adv = opt.optimize(
+            source_t, target_t, full_size=(image.height, image.width),
+            on_step=_step_callback(progress, "Optimising the protective perturbation"),
+        )
         out = composite_full_resolution(image, source_t, adv)
         visuals = {}
         if visualize:
@@ -242,6 +287,8 @@ class ShadePipeline:
                 "Perturbation — the invisible change being added (amplified 8×; gray = no change)": perturbation_preview(source_t, adv),
                 "Protected output — what gets saved": out,
             }
+        if progress:
+            progress({"phase": "final", "title": "Final protected image", "image": out})
         return ShadeResult(
             image=out,
             concept=concept,
