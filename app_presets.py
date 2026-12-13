@@ -19,6 +19,26 @@ RENDER = {
 }
 
 
+def paper_config(lr: float = 0.01) -> ShadeConfig:
+    """Paper-style settings: Adam, 500 steps, text-only anchors, no mask.
+
+    The paper does not publish its Adam learning rate; 0.01 is a starting
+    point.  Square-crop data preparation is still app-shaped (short-side).
+    """
+    return replace(
+        ShadeConfig(),
+        steps=500,
+        optimizer="adam",
+        lr=lr,
+        target_mode="txt2img",
+        target_steps=50,
+        mask=False,
+        eot=1,
+        lpips_budget=0.07,
+        penalty=500.0,
+    )
+
+
 def app_config(level: str = "DEFAULT", render_quality: int = 0) -> ShadeConfig:
     """Exact app presets.
 

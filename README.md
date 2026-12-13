@@ -54,6 +54,36 @@ For the app’s exact CLIP pickle, also install OpenAI CLIP:
 pip install git+https://github.com/openai/CLIP.git
 ```
 
+## App mode vs paper mode
+
+```python
+from shadekit import ShadeConfig
+
+cfg = ShadeConfig.app(level="DEFAULT", render_quality=0)  # app: PGD, img2img, mask, 100 steps
+cfg = ShadeConfig.paper()                                # paper: Adam, txt2img, no mask, 500 steps
+```
+
+| | App | Paper |
+|---|---|---|
+| optimizer | PGD | Adam |
+| steps | 100–700 | 500 |
+| target image | img2img, strength 0.8 | txt2img anchor |
+| mask | on | off |
+| target steps | 30 | 50 |
+| LPIPS | 0.07 | 0.07 |
+| lr | 0.1 | 0.01 (not specified by paper) |
+
+CLI:
+
+```bash
+shadekit shade my-art.png --target cat --mode app --preset DEFAULT
+shadekit shade my-art.png --target cat --mode paper --lr 0.01
+```
+
+Paper mode is still approximate: the paper doesn’t publish Adam’s learning
+rate, and `shadekit` keeps the short-side resize rather than a strict 512×512
+square crop.
+
 ## Quick start
 
 ```python

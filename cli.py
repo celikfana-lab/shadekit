@@ -6,7 +6,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from .app_presets import app_config
+from .app_presets import app_config, paper_config
 from .config import ShadeConfig
 
 
@@ -46,6 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--source-concept", default=None, help="override auto-detected source tag")
     s.add_argument("--auto", action="store_true", help="auto-detect source/target if --target is omitted")
     s.add_argument("--out", default=None)
+    s.add_argument("--mode", choices=["app", "paper"], default="app")
     s.add_argument("--preset", choices=["LOW", "DEFAULT", "HIGH"], default=None)
     s.add_argument("--render-quality", type=int, default=0, choices=[0, 1, 2, 3])
     s.add_argument("--optimizer", choices=["pgd", "adam"], default=None)
@@ -125,7 +126,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.target is None and not (args.auto or args.source_concept):
             raise SystemExit("provide --target, or --auto to detect it")
 
-        cfg = app_config(args.preset, args.render_quality) if args.preset else ShadeConfig()
+        if args.mode == "paper" and args.preset:
+            raise SystemExit("--preset is app-mode only; drop it for --mode paper")
+        if args.mode == "paper":
+            cfg = paper_config()
+        elif args.preset:
+            cfg = app_config(args.preset, args.render_quality)
+        else:
+            cfg = ShadeConfig()
         if args.steps is not None:
             cfg = replace(cfg, steps=args.steps)
         if args.budget is not None:

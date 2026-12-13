@@ -35,3 +35,15 @@ class ShadeConfig:
     )
     seed: int = 0
     log_every: int = 0
+
+    @classmethod
+    def app(cls, level: str = "DEFAULT", render_quality: int = 0) -> "ShadeConfig":
+        from .app_presets import app_config
+
+        return app_config(level, render_quality)
+
+    @classmethod
+    def paper(cls, lr: float = 0.01) -> "ShadeConfig":
+        from .app_presets import paper_config
+
+        return paper_config(lr=lr)
