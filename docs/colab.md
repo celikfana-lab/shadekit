@@ -77,15 +77,39 @@ The settings panel is on the left.
 
 ### Bulk ZIP
 
-Open the **Bulk ZIP** tab. The same Easy/Advanced settings panel stays visible.
-Upload a ZIP of images, click **Protect ZIP**, and download `protected.zip`.
-The ZIP contains:
+Open the **Bulk ZIP / Paper dataset** tab. The same Easy/Advanced settings
+panel stays visible. Upload a ZIP of images, click **Protect ZIP**, and download
+the result.
+
+For the ordinary methods the ZIP contains:
 
 ```text
 protected/<original path>
 protected/<original path>.txt   # ALT when available
 shadekit-report.txt
 ```
+
+For **Nightshade paper** the ZIP contains the full Algorithm 1 output:
+
+```text
+poison/<index>_<name>.png        # 512x512 poison image
+poison/<index>_<name>.txt        # the source prompt paired with it
+anchors/<index>.png              # destination-concept anchor
+paper-report.txt                 # C, A, N_p, ranks, failures
+```
+
+In Advanced mode with **Nightshade paper** selected:
+
+- **Concept** is the source concept C (e.g. `dog`); required for the paper
+dataset.
+- **Target concept** is the destination A. Leave it blank to pick a random
+same-category concept, as the paper does; or set it explicitly.
+- **Paper N_p** is the number of poison pairs/anchors. The paper uses 100;
+N_p is capped by the number of images in the ZIP.
+- **Art-style concepts** switches C/A to the style list and uses the paper's
+"a painting in style of ..." anchor prompt.
+- Single-image mode runs the same objective with N_p=1; only the ZIP tab runs
+the full N_p construction.
 
 ## 5. Advanced mode
 
@@ -113,7 +137,8 @@ Approximate T4 timings for one image:
 | Run | Low | Mid | High |
 |---|---:|---:|---:|
 | Glaze | 30–40 s | 70–80 s | 190–210 s |
-| Nightshade | 40–50 s | 80–90 s | 190–220 s |
+| Nightshade (one image, N_p=1) | 40–50 s | 80–90 s | 190–220 s |
+| Nightshade paper dataset (N_p=100) | — | — | tens of minutes |
 
 These are not a controlled comparison with the official desktop apps. The
 official Nightshade app’s own UI advertises roughly 30 / 70 / 120 / 180 minutes

@@ -39,6 +39,15 @@ class ShadeConfig:
     log_every: int = 0
     debug: bool = False
 
+    # Full Nightshade paper path.  ``paper`` selects the paper optimizer and
+    # its square-crop / CLIP-prompt construction; ``paper_n`` is N_p (the
+    # number of poison pairs), not a per-image knob.
+    paper: bool = False
+    paper_n: int = 100
+    paper_pool: int = 5000
+    paper_distance: str = "l2sq"          # paper Eq. (2): squared L2
+    paper_square: bool = True
+
     # Family / method.  ``nightshade`` keeps the original target-concept
     # pipeline.  ``glaze`` selects the reverse-engineered 2.2 app path or the
     # paper-style targeted style path.

@@ -20,6 +20,13 @@ from .core import (
 from .glaze_core import GlazeAppOptimizer
 from .metadata import alt_text_for, load_rgb_with_exif, save_protected
 from .models import make_img2img, make_target, target_prompt
+from .paper_core import (
+    PaperOptimizer,
+    choose_paper_destination,
+    is_style_concept,
+    paper_anchor_prompt,
+    paper_square,
+)
 from .targets import TargetTable
 
 
@@ -119,6 +126,88 @@ class ShadePipeline:
             clip_adapter,
             table=self.target_table,
             candidate_embs=candidate_embs,
+        )
+
+    def _shade_paper_single(
+        self,
+        image: Image.Image,
+        target: str | None = None,
+        source_concept: str | None = None,
+        style: bool = False,
+        auto: bool = True,
+        steps: int | None = None,
+        visualize: bool = False,
+        progress=None,
+    ) -> ShadeResult:
+        """One poison pair from the Nightshade paper (N_p = 1).
+
+        This is the paper objective for a single image: a same-category
+        destination concept, one text-only anchor, 512-square crop, Adam 500,
+        LPIPS p=0.07, squared latent L2.  The full N_p-anchor construction is
+        in :func:`shadekit.paper_batch.shade_paper_zip`.
+        """
+        cfg = replace(self.config, steps=steps) if steps is not None else self.config
+        concept = source_concept
+        if concept is None and auto and target is None:
+            concept = self._detect_concept(image)
+        style = bool(style or is_style_concept(concept or ""))
+        if target and concept and target.strip().lower() == concept.strip().lower():
+            target = None
+        if target is None:
+            if concept is None:
+                raise ValueError("Nightshade paper mode needs a source concept or a target")
+            target = choose_paper_destination(concept, style=style, seed=cfg.seed)
+
+        if progress:
+            progress({"phase": "status", "text": "Preparing the paper's 512×512 square crop…"})
+        square = paper_square(image, cfg.size)
+        source_t = image_to_tensor(square, self.device, self.dtype)
+
+        prompt = paper_anchor_prompt(target, style=style)
+        if progress:
+            progress({"phase": "status", "text": f"Generating the paper anchor image: {prompt}"})
+        anchor_img = make_target(
+            self.pipe,
+            prompt,
+            mode="txt2img",
+            size=cfg.size,
+            steps=cfg.target_steps,
+            seed=cfg.seed,
+        )
+        if progress:
+            progress({"phase": "target", "title": f"Anchor image — {target}", "image": anchor_img, "detail": prompt})
+        anchor_t = image_to_tensor(anchor_img, self.device, self.dtype)
+
+        opt = PaperOptimizer(self.vae, self.lpips_fn, cfg)
+        adv = opt.optimize(
+            source_t,
+            anchor_t,
+            on_step=_step_callback(progress, "Running the paper's Adam/LPIPS optimisation", source_t),
+        )
+        out = tensor_to_image(adv)
+        visuals = {}
+        if visualize:
+            visuals = {
+                "Original — paper 512×512 square crop": square,
+                "Anchor image — destination concept": anchor_img,
+                "Perturbation — the invisible change being added (amplified 8×; gray = no change)": perturbation_preview(source_t, adv),
+                "Poison image — what gets saved": out,
+            }
+        if progress:
+            progress({
+                "phase": "final",
+                "title": "Final poison image",
+                "image": out,
+                "noise_image": perturbation_preview(source_t, adv),
+                "noise_stats": perturbation_stats(source_t, adv),
+            })
+        return ShadeResult(
+            image=out,
+            concept=concept,
+            target=target,
+            alt_text=alt_text_for(concept or "", target),
+            steps=cfg.steps,
+            visuals=visuals,
         )
 
     def _shade_glaze_app(self, image: Image.Image, steps: int | None = None, visualize: bool = False,
@@ -261,6 +350,17 @@ class ShadePipeline:
                 target=target,
                 source_concept=source_concept,
                 prompt=prompt,
+                auto=auto,
+                steps=steps,
+                visualize=visualize,
+                progress=progress,
+            )
+        if self.config.paper:
+            return self._shade_paper_single(
+                image,
+                target=target,
+                source_concept=source_concept,
+                style=style,
                 auto=auto,
                 steps=steps,
                 visualize=visualize,

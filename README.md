@@ -4,6 +4,8 @@ Clean-room, library-first implementation of Nightshade- and Glaze-style image
 protection.
 
 Nightshade follows [arXiv:2310.13828](https://arxiv.org/abs/2310.13828).
+`nightshade-paper` runs the paper's per-image objective (N_p=1); the
+`shadekit paper` command runs Algorithm 1 over a dataset with N_p anchors.
 Glaze app mode follows the reverse-engineered **Glaze 2.2** shipping path:
 untargeted VAE/diffusion round-trip + sign-PGD + LPIPS. Glaze research mode
 follows the paper's targeted style-transfer method
@@ -47,14 +49,14 @@ design; see [docs/glaze-app-vs-research.md](docs/glaze-app-vs-research.md).
 
 ## Methods at a glance
 
-> **Status:** v0.2.0, 41 CPU tests passing. Glaze app mode is a clean-room
+> **Status:** v0.2.0, unit tests passing. Glaze app mode is a clean-room
 > reimplementation, not a byte-identical port. Real T4/P100/Colab execution is
 > still unverified. See [Limitations](#limitations-and-known-gaps).
 
 | Method | Target | Optimizer | Default | Use it for |
 |---|---|---|---|---|
 | `nightshade-app` | concept → img2img | PGD | 100 steps | targeted poison, app-like |
-| `nightshade-paper` | concept → txt2img | Adam | 500 steps | Nightshade paper approximation |
+| `nightshade-paper` | concept → txt2img | Adam | 500 steps | Nightshade paper (single image, N_p=1) |
 | `glaze-app` | **none** (untargeted) | sign-PGD | 150 steps | what Glaze 2.2 actually runs |
 | `glaze-research` | style prompt → img2img | Adam | 500 steps | paper-style targeted Glaze |
 
@@ -69,6 +71,8 @@ style-transferred target and matches its latent, which is the paper's design.
 - CLIP-neighbour target selection (ranks 5–10, deterministic seed)
 - optional source→target table, including 178×512 embeddings
 - SD-1.5 **img2img** (app-style) or **txt2img** (paper-style) target
+- full Nightshade Algorithm 1: CLIP top-K prompts, N_p anchors, 512×512 square crops,
+  one anchor per image, Adam 500, squared latent L2, LPIPS p=0.07
 - PGD (default) and Adam optimisers
 - exact app presets: `LOW`/`DEFAULT`/`HIGH` × render quality 0–3
 - target-difference mask with 5%/30% fallback
@@ -158,18 +162,38 @@ cfg = ShadeConfig.paper()                                # Adam, txt2img, no mas
 | mask | on | off |
 | target steps | 30 | 50 |
 | LPIPS | 0.07 | 0.07 |
+| feature distance | VAE latent L2 | **squared** VAE latent L2 |
+| crop | short side + full-res composite | 512×512 center crop |
+| extra L∞ clamp | yes | none (LPIPS only) |
 | lr | 0.1 | 0.01 (not specified by paper) |
 
 CLI:
 
 ```bash
-shadekit shade my-art.png --target cat --mode app --preset DEFAULT
+# one image: the paper objective with N_p = 1
 shadekit shade my-art.png --target cat --mode paper --lr 0.01
+
+# full Algorithm 1: N_p poison pairs, N_p anchors
+shadekit paper --zip my-art.zip --out poisoned.zip \
+  --concept "my art style" --target cat --num 50
 ```
 
-Nightshade paper mode is still approximate: the paper doesn’t publish Adam’s
-learning rate, and `shadekit` keeps the short-side resize rather than a strict
-512×512 square crop.
+`nightshade-paper` (single image) uses the paper's 512×512 center crop, Adam
+500, squared latent L2, and LPIPS p=0.07 with no extra per-pixel clamp. The
+`paper` command additionally implements the dataset-level steps: CLIP-ranked
+prompt selection from the top 5K pool, random sampling of N_p prompts, N_p
+anchors, and one anchor per image.
+
+**What is still an assumption:** the paper does not publish Adam's learning
+rate or the LPIPS penalty weight, so `lr=0.01` and `alpha=500` are explicit
+starting points. The paper's 5K LAION prompt pool is replaced by the images and
+captions you supply; N_p is capped by the number of images in the ZIP. The
+feature extractor `F` is the VAE latent mean used by the official research
+release.
+
+**Paper vs. reference release:** the paper specifies LPIPS + Adam for the
+perturbation; the official research release uses an L∞ budget + sign-PGD. This
+mode follows the paper, not the reference release.
 
 ## Speed
 

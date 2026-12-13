@@ -11,6 +11,7 @@ proprietary binary.
 from .config import ShadeConfig
 from .glaze_core import GlazeAppOptimizer
 from .glaze_presets import glaze_app_config, glaze_research_config
+from .paper_core import PaperOptimizer, paper_anchor_prompt, paper_square
 from .core import (
     LatentOptimizer,
     apply_target_mask,
@@ -28,6 +29,9 @@ __all__ = [
     "glaze_app_config",
     "glaze_research_config",
     "LatentOptimizer",
+    "PaperOptimizer",
+    "paper_anchor_prompt",
+    "paper_square",
     "apply_target_mask",
     "composite_full_resolution",
     "contain_image",

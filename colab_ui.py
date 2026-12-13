@@ -15,7 +15,7 @@ from PIL import Image
 from . import __version__
 from .app_presets import app_config, paper_config
 from .glaze_presets import glaze_app_config, glaze_research_config
-from .config import ShadeConfig
+from .paper_core import PAPER_OBJECT_CONCEPTS, PAPER_STYLE_CONCEPTS, is_style_concept
 
 
 def launch(
@@ -105,7 +105,7 @@ def launch(
         "path needs, reuses cached work, and runs on the Colab GPU without "
         "PyInstaller/PyQt/Windows overhead.<br><br>"
         "<b>Better:</b> the Research modes are the better implementation because "
-        "they follow the papers instead of the app shortcuts. The official Glaze "
+        "they follow the published methods instead of the app shortcuts. The official Glaze "
         "2.2 app is untargeted and does not run its target-style code. "
         "Nightshade's app also uses a different, app-specific recipe. Research "
         "mode runs the documented recipe without silently cutting those corners. "
@@ -147,7 +147,7 @@ def launch(
             ("Glaze 2.2 app (untargeted, exact-ish)", "glaze-app"),
             ("Glaze research (targeted style, Adam)", "glaze-research"),
             ("Nightshade app (PGD, img2img)", "nightshade-app"),
-            ("Nightshade paper (Adam, txt2img)", "nightshade-paper"),
+            ("Nightshade paper (Adam, squared L2)", "nightshade-paper"),
         ],
         value="glaze-research",
         description="Method",
@@ -156,8 +156,9 @@ def launch(
         "<small><b>Glaze 2.2 app</b> is the reverse-engineered shipping path: "
         "untargeted VAE/diffusion round-trip, sign-PGD, no style target, no "
         "mask. <b>Glaze research</b> is the paper-style targeted version: "
-        "style-transfer target + Adam 500. <b>Nightshade</b> keeps the "
-        "original concept-to-target pipeline. None is a guarantee.</small>"
+        "style-transfer target + Adam 500. <b>Nightshade paper</b> runs the "
+        "paper objective on one image (N_p=1); its Bulk ZIP tab runs the full "
+        "N_p-anchor Algorithm 1. None is a guarantee.</small>"
     )
     app_warning = W.HTML(
         "<div style='border:2px solid #c00;background:#fff0f0;color:#700;"
@@ -176,6 +177,21 @@ def launch(
         "method. Choose <b>App</b> only if you specifically want to see what "
         "the installer does. App mode is mainly for comparison — not for best "
         "protection."
+        "</div>",
+        layout=W.Layout(display="none"),
+    )
+    paper_n = W.IntSlider(
+        value=100, min=1, max=300, step=1, description="Paper N_p",
+        style={"description_width": "initial"},
+    )
+    paper_style = W.Checkbox(value=False, description="Art-style concepts")
+    paper_note = W.HTML(
+        "<div style='background:#eef3ff;border-left:4px solid #4d6bfe;"
+        "padding:8px 10px;border-radius:6px;color:#17305e;margin:6px 0;font-size:12px'>"
+        "<b>Paper dataset mode:</b> Bulk ZIP runs Nightshade Algorithm 1 — "
+        "CLIP-ranked prompts, N_p anchors, one anchor per image, 512×512 square "
+        "crops, Adam 500, squared latent L2, LPIPS p=0.07. "
+        "Single image runs the same per-image objective with N_p=1."
         "</div>",
         layout=W.Layout(display="none"),
     )
@@ -299,12 +315,23 @@ def launch(
             target_mode.value = "img2img"
             mask.value = True
             optimizer.disabled = False
+        update_paper_visibility()
+
+    def update_paper_visibility(*_):
+        if easy_mode.value:
+            for w in (paper_n, paper_style, paper_note):
+                w.layout.display = "none"
+            return
+        show = method.value == "nightshade-paper"
+        for w in (paper_n, paper_style, paper_note):
+            w.layout.display = "" if show else "none"
 
     def choose_easy_target():
         if not easy_mode.value:
             return
         if method.value == "nightshade-paper":
-            target.value = random.choice(ShadeConfig().target_candidates)
+            pool = PAPER_STYLE_CONCEPTS if is_style_concept(easy_art.value) else PAPER_OBJECT_CONCEPTS
+            target.value = random.choice(pool)
         elif method.value == "glaze-research":
             target.value = random.choice(glaze_research_config().glaze_style_candidates)
 
@@ -318,7 +345,7 @@ def launch(
                 "<div style='background:#fff8e6;border-left:5px solid #d99b00;"
                 "padding:10px 12px;border-radius:6px;color:#4a3300;margin:8px 0'>"
                 f"<b>Your artwork:</b> {art}<br>"
-                f"<b>Target concept:</b> “{concept}”<br>"
+                f"<b>Target {'style' if is_style_concept(art) else 'concept'}:</b> “{concept}”<br>"
                 "This is a deliberate mismatch: the model learns the wrong idea from "
                 "your image, so later copies drift away from your style. The concept "
                 "is random so there is no fixed pattern to remove."
@@ -341,6 +368,7 @@ def launch(
         easy = easy_mode.value
         advanced = [
             method, method_note, app_warning, target, source, auto, label_note, easy_art,
+            paper_n, paper_style, paper_note,
             preset, rq, optimizer, target_mode, steps, budget, lr, mask,
             see_think, vary_target, fast, slicing, slicing_help, debug,
             think_status, think_row, think_nav, noise_box,
@@ -358,6 +386,7 @@ def launch(
             render_easy_plan()
         else:
             on_see_think()
+        update_paper_visibility()
 
     def on_goal(change=None):
         if easy_mode.value:
@@ -591,6 +620,8 @@ def launch(
             target_mode=target_mode.value,
             debug=debug.value,
         )
+        if variant == "paper":
+            cfg = replace(cfg, paper_n=paper_n.value)
         if fast.value:
             cfg = replace(
                 cfg,
@@ -598,7 +629,7 @@ def launch(
                 lpips_every=2,
                 resize_roundtrip=False,
             )
-        if easy_mode.value:
+        if easy_mode.value and not cfg.paper:
             easy_steps = {"quick": 50, "balanced": 150, "strong": 500}[easy_strength.value]
             cfg = replace(cfg, steps=easy_steps)
         if vary_target.value:
@@ -635,7 +666,9 @@ def launch(
             if easy:
                 choose_easy_target()
                 render_easy_plan()
-            if not use_auto and not glaze_app and not target.value.strip():
+            is_paper = method.value == "nightshade-paper"
+            concept_text = (easy_art.value.strip() if easy else source.value.strip())
+            if not use_auto and not glaze_app and not target.value.strip() and not (is_paper and concept_text):
                 raise ValueError("upload an image and choose a protection goal first")
             ensure_models(use_auto)
             cfg = build_config()
@@ -659,6 +692,7 @@ def launch(
                             str(path), str(out_path),
                             target=None if (use_auto or glaze_app) else target.value.strip(),
                             source_concept=(easy_art.value.strip() if easy else source.value.strip()) or None,
+                            style=bool(paper_style.value),
                             auto=use_auto,
                             visualize=bool(see_think.value),
                             progress=emit if see_think.value else None,
@@ -724,6 +758,7 @@ def launch(
 
     def on_bulk_run(_):
         from .batch import shade_zip
+        from .paper_batch import shade_paper_zip
         from .pipeline import ShadePipeline
 
         bulk_run.disabled = True
@@ -744,9 +779,13 @@ def launch(
             if easy:
                 choose_easy_target()
                 render_easy_plan()
-            if not use_auto and not glaze_app and not target.value.strip():
+            is_paper = method.value == "nightshade-paper"
+            concept_text = (easy_art.value.strip() if easy else source.value.strip())
+            if is_paper and not concept_text and not use_auto:
+                raise ValueError("paper dataset mode needs a source concept (or Auto)")
+            if not use_auto and not glaze_app and not target.value.strip() and not is_paper:
                 raise ValueError("upload an image and choose a protection goal first")
-            ensure_models(use_auto)
+            ensure_models(use_auto or is_paper)
             cfg = build_config()
             out_path = Path("outputs") / f"batch-{method.value}-{int(time.time())}.zip"
             out_path.parent.mkdir(exist_ok=True)
@@ -764,12 +803,23 @@ def launch(
                     )
                     buf = io.StringIO()
                     with redirect_stdout(buf):
-                        res = shade_zip(
-                            app, str(zip_path), str(out_path),
-                            target=None if (use_auto or glaze_app) else target.value.strip(),
-                            auto=use_auto,
-                            progress=cb,
-                        )
+                        if is_paper:
+                            res = shade_paper_zip(
+                                app, str(zip_path), str(out_path),
+                                source_concept=concept_text or None,
+                                target=None if use_auto else (target.value.strip() or None),
+                                style=bool(paper_style.value),
+                                num=paper_n.value,
+                                auto=use_auto,
+                                progress=cb,
+                            )
+                        else:
+                            res = shade_zip(
+                                app, str(zip_path), str(out_path),
+                                target=None if (use_auto or glaze_app) else target.value.strip(),
+                                auto=use_auto,
+                                progress=cb,
+                            )
                     holder["result"] = res
                     holder["log"] = buf.getvalue()
                 except Exception:
@@ -838,7 +888,7 @@ def launch(
     think_latest.on_click(go_latest)
 
     settings = W.VBox(
-        [easy_mode, easy_help, easy_art, goal, easy_strength, easy_plan, speed_note, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug],
+        [easy_mode, easy_help, easy_art, goal, easy_strength, easy_plan, speed_note, target, source, auto, label_note, method, method_note, app_warning, paper_note, paper_n, paper_style, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug],
         layout=W.Layout(width="390px", flex="0 0 auto"),
     )
     right = W.VBox([status, elapsed, total, preview, think_status, think_row, think_nav, noise_box, out])
@@ -848,7 +898,7 @@ def launch(
     bulk_tab = W.HBox([bulk_actions, bulk_out])
     tabs = W.Tab(children=[single_tab, bulk_tab])
     tabs.set_title(0, "Single image")
-    tabs.set_title(1, "Bulk ZIP")
+    tabs.set_title(1, "Bulk ZIP / Paper dataset")
     display(title, log_box, W.HBox([settings, tabs]))
     on_method()
     apply_easy_visibility()

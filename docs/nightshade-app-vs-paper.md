@@ -87,3 +87,23 @@ assets. Do not redistribute proprietary assets.
 `shadekit` is a clean-room implementation of the published method. It is not
 affiliated with the University of Chicago and does not include the app’s code
 or data.
+
+## Paper mode
+
+`nightshade-paper` is the paper's per-image objective with N_p=1:
+
+- destination concept from the same object/style category (or explicit `--target`)
+- one text-only anchor, prompt `a photo of {A}` / `a painting in style of {A}`
+- 512×512 center crop
+- `F` = VAE encoder latent mean
+- Adam 500, squared latent L2, LPIPS `p=0.07` penalty
+- no target mask, no full-resolution round-trip, no per-pixel L∞ clamp
+
+The `shadekit paper` command (and the UI's Bulk ZIP tab) runs Algorithm 1 over
+a dataset: CLIP-rank prompts, sample N_p from the top pool, generate N_p
+anchors, and pair one anchor per image.
+
+The reference release from the authors uses an L∞ budget and sign-PGD instead
+of the paper's LPIPS + Adam. This implementation follows the paper. The paper
+does not publish Adam's learning rate or the penalty weight; those remain
+explicit assumptions.

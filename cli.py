@@ -70,6 +70,21 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--fast", action="store_true")
     b.add_argument("--no-slicing", action="store_true")
 
+    pp = sub.add_parser("paper", help="Nightshade paper Algorithm 1 over a ZIP (N_p poison pairs)")
+    pp.add_argument("--zip", required=True)
+    pp.add_argument("--out", required=True)
+    pp.add_argument("--concept", required=True, help="source concept C, e.g. dog")
+    pp.add_argument("--target", default=None, help="destination concept A; default: same-category random")
+    pp.add_argument("--style", action="store_true", help="treat C/A as art styles")
+    pp.add_argument("--num", type=int, default=None, help="N_p; default 100, capped by images in the ZIP")
+    pp.add_argument("--device", default="cuda", help="cuda, cpu, mps, or tpu (TorchTPU)")
+    pp.add_argument("--dtype", default="float16")
+    pp.add_argument("--model", default=None)
+    pp.add_argument("--assets", default=None)
+    pp.add_argument("--lpips-checkpoint", default=None)
+    pp.add_argument("--debug", action="store_true")
+    pp.add_argument("--no-slicing", action="store_true")
+
     s = sub.add_parser("shade", help="protect one image")
     s.add_argument("image")
     s.add_argument("--target", default=None, help="target concept, e.g. cat")
@@ -165,6 +180,53 @@ def main(argv: list[str] | None = None) -> int:
         for path in paths:
             print(path)
         return 0 if paths else 1
+
+    if args.cmd == "paper":
+        from dataclasses import replace as _replace
+
+        from .models import load_analyzers, load_models
+        from .paper_batch import shade_paper_zip
+        from .pipeline import ShadePipeline
+
+        cfg = paper_config()
+        if args.num is not None:
+            cfg = _replace(cfg, paper_n=args.num)
+        if args.debug:
+            cfg = _replace(cfg, debug=True)
+        pipe, vae, lpips_fn = load_models(
+            args.model or "runwayml/stable-diffusion-v1-5",
+            device=args.device,
+            dtype=args.dtype,
+            lpips_checkpoint=args.lpips_checkpoint,
+            asset_dir=args.assets,
+            attention_slicing=not args.no_slicing,
+            vae_slicing=not args.no_slicing,
+        )
+        analyzers = load_analyzers(args.device, asset_dir=args.assets)
+        app = ShadePipeline(pipe, vae, lpips_fn, cfg, analyzers=analyzers)
+
+        def paper_progress(idx, total, name, elapsed):
+            if total:
+                print(f"[{idx}/{total}] {name} ({elapsed:.1f}s)", flush=True)
+
+        result = shade_paper_zip(
+            app,
+            args.zip,
+            args.out,
+            source_concept=args.concept,
+            target=args.target,
+            style=args.style,
+            num=args.num,
+            auto=False,
+            progress=paper_progress,
+        )
+        print(
+            f"wrote {result.zip_path}: {result.processed}/{result.total} poison pairs "
+            f"({result.source_concept} -> {result.target}) in {result.seconds:.1f}s"
+        )
+        if result.failed:
+            print(f"{len(result.failed)} failed; see paper-report.txt in the ZIP")
+        return 0
 
     if args.cmd == "batch":
         from .batch import shade_zip

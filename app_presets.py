@@ -20,13 +20,22 @@ RENDER = {
 
 
 def paper_config(lr: float = 0.01) -> ShadeConfig:
-    """Paper-style settings: Adam, 500 steps, text-only anchors, no mask.
+    """Nightshade paper settings (arXiv:2310.13828, §5.3 and §6.1).
 
-    The paper does not publish its Adam learning rate; 0.01 is a starting
-    point.  Square-crop data preparation is still app-shaped (short-side).
+    Adam 500, LPIPS p=0.07, one text-only anchor per poison pair, 512x512
+    square crops, no target mask.  ``paper_n``/``paper_pool`` are used by the
+    dataset path for N_p anchors and the CLIP top-K prompt pool.
+
+    The paper does not publish Adam's learning rate or the LPIPS penalty
+    weight; 0.01 and 500 are explicit starting points.
     """
     return replace(
         ShadeConfig(),
+        paper=True,
+        paper_n=100,
+        paper_pool=5000,
+        paper_distance="l2sq",
+        paper_square=True,
         steps=500,
         optimizer="adam",
         lr=lr,
@@ -36,6 +45,8 @@ def paper_config(lr: float = 0.01) -> ShadeConfig:
         eot=1,
         lpips_budget=0.07,
         penalty=500.0,
+        resize_roundtrip=False,
+        clamp_factor=1.0,
     )
 
 
