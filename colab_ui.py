@@ -31,6 +31,15 @@ def launch(
     import ipywidgets as W
     from IPython.display import FileLink, display
 
+    display(W.HTML(
+        "<style>"
+        ".widget-label, .widget-label-basic { color: #ffffff !important; }"
+        ".widget-readout { color: #ffffff !important; }"
+        ".widget-html-content { color: #ffffff; }"
+        ".p-TabBar-tabLabel { color: #ffffff !important; }"
+        "</style>"
+    ))
+
     state = {"pipe": None, "vae": None, "lpips": None, "analyzers": None, "scheduler": None, "kind": None}
     events: queue.Queue = queue.Queue()
     last = {"path": None}
