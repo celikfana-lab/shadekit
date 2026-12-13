@@ -29,7 +29,7 @@ def launch(
     step; model download/load time is shown separately in the status line.
     """
     import ipywidgets as W
-    from IPython.display import FileLink, display
+    from IPython.display import FileLink, Javascript, display
 
     display(W.HTML(
         "<style>"
@@ -143,6 +143,7 @@ def launch(
         [],
         layout=W.Layout(width="100%", overflow="auto", flex_flow="row nowrap"),
     )
+    think_row.add_class("shade-think-row")
     noise_title = W.HTML("")
     noise_image = W.Image(width=240)
     noise_info = W.HTML("")
@@ -236,6 +237,18 @@ def launch(
     def png_bytes(path):
         return pil_png_bytes(Image.open(path))
 
+    def scroll_to_latest():
+        try:
+            display(Javascript("""
+                setTimeout(function () {
+                    document.querySelectorAll('.shade-think-row').forEach(function (el) {
+                        el.scrollLeft = el.scrollWidth;
+                    });
+                }, 60);
+            """))
+        except Exception:
+            pass
+
     def add_card(title, image):
         card = W.VBox(
             [
@@ -255,6 +268,7 @@ def launch(
             )
         children.append(card)
         think_row.children = tuple(children[-18:])
+        scroll_to_latest()
 
     def show_think(visuals):
         think_status.value = ""
