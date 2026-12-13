@@ -772,14 +772,19 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([easy_mode, easy_help, upload, easy_art, goal, easy_strength, easy_plan, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug, run, download, think_status, think_row, noise_box])
+    settings = W.VBox(
+        [easy_mode, easy_help, easy_art, goal, easy_strength, easy_plan, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug],
+        layout=W.Layout(width="390px", flex="0 0 auto"),
+    )
     right = W.VBox([status, elapsed, total, preview, out])
-    single_tab = W.HBox([left, right])
-    bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
+    single_actions = W.VBox([upload, run, download, think_status, think_row, noise_box])
+    single_tab = W.HBox([single_actions, right])
+    bulk_actions = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download])
+    bulk_tab = W.HBox([bulk_actions, bulk_out])
     tabs = W.Tab(children=[single_tab, bulk_tab])
     tabs.set_title(0, "Single image")
     tabs.set_title(1, "Bulk ZIP")
-    display(title, log_box, tabs)
+    display(title, log_box, W.HBox([settings, tabs]))
     on_method()
     apply_easy_visibility()
     on_see_think()

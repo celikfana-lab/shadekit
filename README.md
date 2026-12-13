@@ -276,8 +276,9 @@ The UI gives you:
   It also shows the actual perturbation as an exaggerated colour image, plus
   plain-language amplitude/pixel-coverage numbers
 - a live elapsed timer and total shading time
-- **Bulk ZIP** tab: upload a ZIP of your art, watch the image progress bar (
-  `3 / 40 images`), download a new ZIP
+- **Bulk ZIP** tab: the same Easy/Advanced settings panel stays visible, so
+  ZIP runs use the same goal, strength, and advanced options; upload a ZIP,
+  watch the image progress bar (`3 / 40 images`), download a new ZIP
 - download link/button
 
 Models load on the first run; the timer counts only the shading step.
