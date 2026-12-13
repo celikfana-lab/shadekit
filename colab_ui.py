@@ -79,6 +79,26 @@ def launch(
         "style-transfer target + Adam 500. <b>Nightshade</b> keeps the "
         "original concept-to-target pipeline. None is a guarantee.</small>"
     )
+    app_warning = W.HTML(
+        "<div style='border:2px solid #c00;background:#fff0f0;color:#700;"
+        "padding:12px 14px;border-radius:8px;margin:10px 0;line-height:1.35'>"
+        "<b style='font-size:1.05em'>⚠️ App mode is not the research method</b><br><br>"
+        "The <b>App</b> options reproduce what the official installers do — "
+        "they are <b>not</b> the methods described in the papers. For the "
+        "research, the App options are a much worse choice, and Glaze App is "
+        "effectively broken as an implementation of the paper: it ignores the "
+        "target style and just applies a generic protective texture.<br><br>"
+        "The official apps are closed products, not improved versions of the "
+        "research. They use different recipes, different defaults, and in "
+        "Glaze's case much of the published target-style machinery is "
+        "disabled.<br><br>"
+        "<b>For artists:</b> choose <b>Research</b> if you want the published "
+        "method. Choose <b>App</b> only if you specifically want to see what "
+        "the installer does. App mode is mainly for comparison — not for best "
+        "protection."
+        "</div>",
+        layout=W.Layout(display="none"),
+    )
     preset = W.Dropdown(options=["LOW", "DEFAULT", "HIGH"], value="DEFAULT", description="Intensity")
     rq = W.IntSlider(value=1, min=0, max=3, step=1, description="Render quality")
     optimizer = W.Dropdown(options=["pgd", "adam"], value="pgd", description="Optimizer")
@@ -139,6 +159,8 @@ def launch(
         auto.disabled = family == "glaze" and variant == "app"
         target.disabled = family == "glaze" and variant == "app"
         target.description = "Target style" if family == "glaze" and variant == "research" else "Target concept"
+        is_app = variant == "app"
+        app_warning.layout.display = "" if is_app else "none"
         if family == "glaze" and variant == "app":
             label_note.value = "<small>Glaze 2.2 app is <b>untargeted</b>; the target/concept fields are ignored.</small>"
         elif family == "glaze" and variant == "research":
@@ -498,7 +520,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, source, auto, label_note, method, method_note, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, slicing, slicing_help, debug, run, download])
+    left = W.VBox([upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, fast, slicing, slicing_help, debug, run, download])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
