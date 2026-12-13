@@ -7,6 +7,7 @@ import torch
 import torch.nn.functional as F
 
 from .config import ShadeConfig
+from .tpu import make_generator
 
 
 class GlazeAppOptimizer:
@@ -80,7 +81,7 @@ class GlazeAppOptimizer:
     def _roundtrip(self, x: torch.Tensor, crop_i: int, crop_j: int, long_width: bool,
                    square: int, seed: int, no_grad: bool) -> torch.Tensor:
         cfg = self.config
-        gen = torch.Generator(device=x.device).manual_seed(int(seed))
+        gen = make_generator(x.device, int(seed))
         # The app adds pixel noise to the crop input as an augmentation.
         if cfg.lpips_budget:
             x = x + torch.randn(x.shape, generator=gen, device=x.device, dtype=x.dtype) * (cfg.lpips_budget / 3.0)
@@ -101,7 +102,7 @@ class GlazeAppOptimizer:
                  on_step: Optional[Callable] = None) -> torch.Tensor:
         cfg = self.config
         r_range, c_range, eot, long_width, square = self._geometry(source)
-        gen = torch.Generator(device=source.device).manual_seed(int(cfg.seed or 0))
+        gen = make_generator(source.device, int(cfg.seed or 0))
         # Float32 master: fp16 decoded-image norms can overflow even when the
         # VAE forward pass itself is finite.
         modifier = torch.randn(source.shape, generator=gen, device=source.device, dtype=torch.float32) * cfg.glaze_init_scale

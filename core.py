@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from PIL import Image
 
 from .config import ShadeConfig
+from .tpu import is_tpu
 
 try:
     from torchvision.transforms import Resize as _TVResize
@@ -132,6 +133,10 @@ class LatentOptimizer:
     def __init__(self, vae, lpips_fn, config: ShadeConfig):
         self.vae = vae
         self.lpips_fn = lpips_fn
+        try:
+            self.device = str(next(vae.parameters()).device)
+        except Exception:
+            self.device = "cpu"
         self.config = config
         self._target_cache: Dict[int, torch.Tensor] = {}
         self._long_width: bool = False
@@ -226,7 +231,7 @@ class LatentOptimizer:
             adv_full = torch.clamp(modifier.to(base.dtype) + base, -1, 1)
             adv_for_latent = adv_full
             if full_size is not None and cfg.resize_roundtrip:
-                if _TVResize is not None:
+                if _TVResize is not None and not is_tpu(self.device):
                     adv_for_latent = _TVResize(full_size)(adv_full)
                     adv_for_latent = _TVResize(self.config.size)(adv_for_latent)
                 else:
@@ -251,7 +256,10 @@ class LatentOptimizer:
             else:
                 pen = torch.zeros((), device=adv_full.device, dtype=adv_full.dtype)
             total = latent_loss + pen
-            finite = bool(torch.isfinite(total).all())
+            # TorchTPU is asynchronous; a host sync every step destroys the
+            # pipeline.  Check every 25 steps (and always in debug mode).
+            check_finite = (not is_tpu(self.device)) or cfg.debug or (i % 25 == 0)
+            finite = bool(torch.isfinite(total).all()) if check_finite else True
             if cfg.debug:
                 with torch.no_grad():
                     print(

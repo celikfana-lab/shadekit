@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from typing import Any
+
+import torch
+
+
+def is_tpu(device: Any) -> bool:
+    return str(device).lower().startswith("tpu")
+
+
+def tpu_available() -> bool:
+    try:
+        import torch_tpu  # noqa: F401
+        return True
+    except Exception:
+        # TorchTPU normally autoloads through `import torch`; this fallback
+        # also handles TORCH_DEVICE_BACKEND_AUTOLOAD=0 when explicitly imported.
+        try:
+            return bool(torch.accelerator.is_available())
+        except Exception:
+            return False
+
+
+def resolve_device(device: Any):
+    """Resolve 'tpu', 'v5e', etc. to the native TorchTPU device.
+
+    TorchTPU registers the standard ``"tpu"`` device when torch is imported.
+    There is no torch_xla / xm.mark_step requirement with this backend.
+    """
+    name = str(device).lower()
+    if name in {"tpu", "tpu-v5e", "v5e"}:
+        try:
+            import torch_tpu  # noqa: F401
+        except Exception as exc:
+            raise RuntimeError(
+                "TorchTPU is not installed. Install torch_tpu on the TPU VM, e.g. "
+                "pip install torch_tpu --extra-index-url https://download.pytorch.org/whl/cpu"
+            ) from exc
+        return torch.device("tpu")
+    return device
+
+
+def make_generator(device: Any, seed: int):
+    """TPU has no CUDA-style Generator; fall back to global seeding."""
+    if is_tpu(device):
+        torch.manual_seed(int(seed))
+        return None
+    return torch.Generator(device=device).manual_seed(int(seed))
+
+
+def optimizer_step(optimizer) -> None:
+    optimizer.step()

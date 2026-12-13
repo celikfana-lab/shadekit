@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 from .core import contain_image
+from .tpu import make_generator, resolve_device
 
 
 def _dtype(name: str) -> torch.dtype:
@@ -60,6 +61,9 @@ def load_models(
     """
     import diffusers
 
+    device = resolve_device(device)
+    if str(device).lower().startswith("tpu") and str(dtype).lower() in {"float16", "fp16"}:
+        dtype = "bfloat16"
     torch_dtype = _dtype(dtype)
     if str(device).startswith("cuda"):
         torch.backends.cudnn.benchmark = True
@@ -112,6 +116,9 @@ def load_glaze_app_models(
     """
     from diffusers import AutoencoderKL, DDPMScheduler
 
+    device = resolve_device(device)
+    if str(device).lower().startswith("tpu") and str(dtype).lower() in {"float16", "fp16"}:
+        dtype = "bfloat16"
     torch_dtype = _dtype(dtype)
     root = _asset_model_root(asset_dir, "base2", "base2")
     if root is not None:
@@ -221,7 +228,7 @@ def make_target(
     ``txt2img`` is the paper's text-only anchor.  ``img2img`` is the shipped
     app's source-conditioned target at ``strength=0.8``.
     """
-    generator = torch.Generator(device=pipe.device).manual_seed(seed)
+    generator = make_generator(pipe.device, seed)
     callback = None
     callback_kwargs = {}
     if on_diffusion_step is not None:

@@ -45,7 +45,7 @@ design; see [docs/glaze-app-vs-research.md](docs/glaze-app-vs-research.md).
 
 ## Methods at a glance
 
-> **Status:** v0.2.0, 37 CPU tests passing. Glaze app mode is a clean-room
+> **Status:** v0.2.0, 40 CPU tests passing. Glaze app mode is a clean-room
 > reimplementation, not a byte-identical port. Real T4/P100/Colab execution is
 > still unverified. See [Limitations](#limitations-and-known-gaps).
 
@@ -198,6 +198,28 @@ With ~3.8 GB used on a T4, disable it for speed; re-enable it if you OOM.
 ## Background
 
 [Why the app differs from the paper](docs/nightshade-app-vs-paper.md) — redacted notes; no app code, assets, or keys.
+
+## TPU v5e with TorchTPU
+
+Research modes can run natively on a TPU v5e VM through
+[TorchTPU](https://github.com/google-pytorch/torch_tpu), without `torch_xla`:
+
+```bash
+pip install torch_tpu --extra-index-url https://download.pytorch.org/whl/cpu
+shadekit shade art.png --method nightshade-paper --target cat \
+  --device tpu --dtype bfloat16
+```
+
+Or in the widget:
+
+```python
+from shadekit.colab_ui import launch
+launch(device="tpu", dtype="bfloat16")
+```
+
+TorchTPU registers a real `"tpu"` device; do not use XLA-specific APIs. Use
+`bfloat16`, keep shapes stable, and expect the first step to compile. Details:
+[docs/tpu-v5e.md](docs/tpu-v5e.md).
 
 ## Colab UI
 
@@ -443,7 +465,7 @@ python -m unittest discover -s shadekit/tests -v
 ```
 
 The tests use fake VAE/LPIPS/scheduler objects so they run on CPU without
-SD-1.5. There are 37 tests covering shapes, target-latent caching, EOT batching,
+SD-1.5. There are 40 tests covering shapes, target-latent caching, EOT batching,
 mask fallbacks, EXIF/ALT, Nightshade and Glaze presets, Adam, the Glaze app
 round-trip budget, both Glaze pipeline branches, the CLIP rank rule, 178×512
 embeddings, and asset ingest.
@@ -473,7 +495,9 @@ Colab ipywidgets behaviour, or end-to-end poison effectiveness.
   EXIF is preserved, but ALT is not invented for Glaze app/research.
 - **No effectiveness benchmark.** “Effective” requires fine-tune + attack
   experiments, not just a successful forward pass.
-- TPU is not supported. The per-image loop is latency-bound; use a CUDA GPU.
+- TorchTPU/v5e support is new and not yet exercised end-to-end on real TPU
+  hardware. Op coverage, first-call compilation time, and memory use need
+  testing.
 - This is a research/educational tool. Use it on images you own or are allowed
   to modify, and check the law and platform terms where you live.
 
