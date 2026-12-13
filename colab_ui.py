@@ -10,6 +10,7 @@ from threading import Thread
 
 from PIL import Image
 
+from . import __version__
 from .app_presets import app_config, paper_config
 from .config import ShadeConfig
 
@@ -32,7 +33,7 @@ def launch(
     last = {"path": None}
 
     title = W.HTML(
-        "<h2>shadekit</h2>"
+        f"<h2>shadekit <small>v{__version__}</small></h2>"
         "<div style='color:#666'>Clean-room Nightshade-style image protection. "
         "Use only images you own or are allowed to modify.</div>"
     )
@@ -61,6 +62,7 @@ def launch(
     budget = W.FloatSlider(value=0.07, min=0.01, max=0.20, step=0.01, description="LPIPS budget")
     lr = W.FloatSlider(value=0.1, min=0.0001, max=0.2, step=0.001, description="Learning rate", readout_format=".3f")
     mask = W.Checkbox(value=True, description="Target mask")
+    debug = W.Checkbox(value=False, description="Debug logs")
     run = W.Button(description="Shade my art", button_style="success", icon="paint-brush")
     download = W.Button(description="Download result", disabled=True, icon="download")
     status = W.HTML("Ready.")
@@ -183,6 +185,7 @@ def launch(
             lr=lr.value,
             mask=mask.value,
             target_mode=target_mode.value,
+            debug=debug.value,
         )
 
     def on_run(_):
@@ -382,7 +385,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, lr, mask, run, download])
+    left = W.VBox([upload, target, auto, mode, preset, rq, optimizer, target_mode, steps, budget, lr, mask, debug, run, download])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])

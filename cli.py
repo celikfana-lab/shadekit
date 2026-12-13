@@ -54,6 +54,7 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--dtype", default="float16")
     b.add_argument("--assets", default=None)
     b.add_argument("--lpips-checkpoint", default=None)
+    b.add_argument("--debug", action="store_true")
 
     s = sub.add_parser("shade", help="protect one image")
     s.add_argument("image")
@@ -79,6 +80,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--model", default="runwayml/stable-diffusion-v1-5")
     s.add_argument("--assets", default=None, help="local asset dir containing base/base")
     s.add_argument("--log-every", type=int, default=0)
+    s.add_argument("--debug", action="store_true")
     return p
 
 
@@ -152,6 +154,8 @@ def main(argv: list[str] | None = None) -> int:
             cfg = replace(cfg, steps=args.steps)
         if args.optimizer is not None:
             cfg = replace(cfg, optimizer=args.optimizer)
+        if args.debug:
+            cfg = replace(cfg, debug=True)
 
         pipe, vae, lpips_fn = load_models(
             device=args.device, dtype=args.dtype,
@@ -196,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.optimizer is not None:
             cfg = replace(cfg, optimizer=args.optimizer)
         cfg = replace(cfg, target_mode=args.target_mode, mask=not args.no_mask, log_every=args.log_every)
+        if args.debug:
+            cfg = replace(cfg, debug=True)
         pipe, vae, lpips_fn = load_models(
             args.model,
             device=args.device,

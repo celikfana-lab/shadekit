@@ -216,7 +216,16 @@ class LatentOptimizer:
                 lp = lp[0]
             pen = torch.relu(lp - budget).sum() * cfg.penalty
             total = latent_loss + pen
-            if adam is not None and not bool(torch.isfinite(total).all()):
+            finite = bool(torch.isfinite(total).all())
+            if cfg.debug:
+                with torch.no_grad():
+                    print(
+                        f"step {i:4d} latent={latent_loss.item():.4f} "
+                        f"lpips={lp.mean().item():.4f} total={total.item():.4f} "
+                        f"mod=[{modifier.min().item():.4f},{modifier.max().item():.4f}] "
+                        f"finite={finite}"
+                    )
+            if not finite:
                 raise RuntimeError("optimisation diverged (non-finite loss); try a lower lr")
 
             if adam is not None:
@@ -239,4 +248,10 @@ class LatentOptimizer:
                 print(f"step {i:4d}  latent={latent_loss.item():.4f}  lpips={lp.mean().item():.4f}")
 
         with torch.no_grad():
-            return torch.clamp(modifier.to(base.dtype) + base, -1, 1)
+            out = torch.clamp(modifier.to(base.dtype) + base, -1, 1)
+        if cfg.debug:
+            print(
+                f"final out=[{out.min().item():.4f},{out.max().item():.4f}] "
+                f"finite={bool(torch.isfinite(out).all())}"
+            )
+        return out

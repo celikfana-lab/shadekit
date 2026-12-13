@@ -1,3 +1,5 @@
+__version__ = "0.1.1"
+
 """Clean-room Nightshade-style image protection (SD-1.5 latent + LPIPS).
 
 This is not a port of the proprietary binary; it is an independent

@@ -35,6 +35,7 @@ class ShadeConfig:
     )
     seed: int = 0
     log_every: int = 0
+    debug: bool = False
 
     @classmethod
     def app(cls, level: str = "DEFAULT", render_quality: int = 0) -> "ShadeConfig":
