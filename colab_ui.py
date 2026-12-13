@@ -30,7 +30,7 @@ def launch(
     step; model download/load time is shown separately in the status line.
     """
     import ipywidgets as W
-    from IPython.display import FileLink, Javascript, display
+    from IPython.display import FileLink, display
 
     display(W.HTML(
         "<style>"
@@ -213,6 +213,12 @@ def launch(
         layout=W.Layout(width="100%", overflow="auto", flex_flow="row nowrap"),
     )
     think_row.add_class("shade-think-row")
+    think_cards = []
+    think_page_end = 0
+    think_earlier = W.Button(description="◀ Earlier", layout=W.Layout(width="110px"))
+    think_latest = W.Button(description="Latest ▶", layout=W.Layout(width="100px"))
+    think_page_label = W.HTML("")
+    think_nav = W.HBox([think_earlier, think_latest, think_page_label])
     noise_title = W.HTML("")
     noise_image = W.Image(width=240)
     noise_info = W.HTML("")
@@ -337,7 +343,7 @@ def launch(
             method, method_note, app_warning, target, source, auto, label_note, easy_art,
             preset, rq, optimizer, target_mode, steps, budget, lr, mask,
             see_think, vary_target, fast, slicing, slicing_help, debug,
-            think_status, think_row, noise_box,
+            think_status, think_row, think_nav, noise_box,
         ]
         for widget in advanced:
             widget.layout.display = "none" if easy else ""
@@ -365,9 +371,11 @@ def launch(
         if see_think.value:
             think_status.layout.display = ""
             think_row.layout.display = ""
+            think_nav.layout.display = ""
         else:
             think_status.layout.display = "none"
             think_row.layout.display = "none"
+            think_nav.layout.display = "none"
             noise_box.layout.display = "none"
 
     preset.observe(apply_app_defaults, names="value")
@@ -386,66 +394,62 @@ def launch(
     def png_bytes(path):
         return pil_png_bytes(Image.open(path))
 
-    def scroll_to_latest():
-        script = """
-            (function () {
-                function snap(el) {
-                    try { el.scrollLeft = el.scrollWidth; } catch (e) {}
-                    try { el.scrollTop = 0; } catch (e) {}
-                }
-                function scan(root) {
-                    if (!root) return;
-                    try {
-                        root.querySelectorAll('.shade-think-row').forEach(function (el) {
-                            snap(el);
-                            el.querySelectorAll('*').forEach(function (child) {
-                                if (child.scrollWidth > child.clientWidth + 4) snap(child);
-                            });
-                        });
-                        root.querySelectorAll('*').forEach(function (el) {
-                            if (el.shadowRoot) scan(el.shadowRoot);
-                        });
-                    } catch (e) {}
-                }
-                function run() { scan(document); }
-                run();
-                setTimeout(run, 250);
-                setTimeout(run, 1000);
-            })();
-        """
-        try:
-            from google.colab import output as colab_output
-            colab_output.eval_js(script)
-        except Exception:
-            try:
-                display(Javascript(script))
-            except Exception:
-                pass
-
-    def add_card(title, image):
-        card = W.VBox(
+    def make_card(title, image):
+        return W.VBox(
             [
                 W.Image(value=pil_png_bytes(image), width=160),
                 W.HTML(f"<div style='font-size:11px;color:#ffffff;width:160px;line-height:1.2'>{title}</div>"),
             ],
             layout=W.Layout(width="180px", flex="0 0 auto"),
         )
-        children = list(think_row.children)
-        if children:
-            children.append(
-                W.HTML(
-                    "<div style='font-size:30px;color:#8b98aa;padding:0 1px;"
-                    "align-self:center;line-height:1'>›</div>",
-                    layout=W.Layout(width="22px", flex="0 0 auto"),
+
+    def render_think_window():
+        total = len(think_cards)
+        per_page = 4
+        end = min(total, max(think_page_end, per_page if total else 0))
+        start = max(0, end - per_page)
+        children = []
+        for title, image in think_cards[start:end]:
+            if children:
+                children.append(
+                    W.HTML(
+                        "<div style='font-size:30px;color:#8b98aa;padding:0 1px;"
+                        "align-self:center;line-height:1'>›</div>",
+                        layout=W.Layout(width="22px", flex="0 0 auto"),
+                    )
                 )
-            )
-        children.append(card)
+            children.append(make_card(title, image))
         think_row.children = tuple(children)
-        scroll_to_latest()
+        if total:
+            think_page_label.value = (
+                f"<span style='color:#fff;font-size:11px'>showing {start + 1}–{end} of {total}</span>"
+            )
+        else:
+            think_page_label.value = ""
+        think_earlier.disabled = start <= 0
+        think_latest.disabled = end >= total
+
+    def go_earlier(_):
+        nonlocal think_page_end
+        think_page_end = max(4, think_page_end - 4)
+        render_think_window()
+
+    def go_latest(_):
+        nonlocal think_page_end
+        think_page_end = len(think_cards)
+        render_think_window()
+
+    def add_card(title, image):
+        nonlocal think_page_end
+        think_cards.append((title, image))
+        think_page_end = len(think_cards)
+        render_think_window()
 
     def show_think(visuals):
+        nonlocal think_page_end
         think_status.value = ""
-        think_row.children = ()
+        think_cards.clear()
+        think_page_end = 0
         for title, image in visuals.items():
             add_card(title, image)
 
@@ -610,6 +614,8 @@ def launch(
         with out:
             out.clear_output()
         think_status.value = ""
+        think_cards.clear()
+        think_page_end = 0
         think_row.children = ()
         noise_box.layout.display = "none"
         noise_title.value = ""
@@ -828,12 +834,14 @@ def launch(
 
     run.on_click(on_run)
     download.on_click(on_download)
+    think_earlier.on_click(go_earlier)
+    think_latest.on_click(go_latest)
 
     settings = W.VBox(
         [easy_mode, easy_help, easy_art, goal, easy_strength, easy_plan, speed_note, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug],
         layout=W.Layout(width="390px", flex="0 0 auto"),
     )
-    right = W.VBox([status, elapsed, total, preview, think_status, think_row, noise_box, out])
+    right = W.VBox([status, elapsed, total, preview, think_status, think_row, think_nav, noise_box, out])
     single_actions = W.VBox([upload, run, download])
     single_tab = W.HBox([single_actions, right])
     bulk_actions = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download])
