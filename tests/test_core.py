@@ -27,6 +27,14 @@ class FakeVAE:
         return type("Out", (), {"latent_dist": type("D", (), {"mean": mean})()})()
 
 
+class BigVAE(FakeVAE):
+    """Latents large enough that an fp16 norm would overflow."""
+
+    def encode(self, x):
+        mean = super().encode(x).latent_dist.mean * 1000.0
+        return type("Out", (), {"latent_dist": type("D", (), {"mean": mean})()})()
+
+
 class FakeLPIPS:
     def __init__(self):
         self.calls = 0
@@ -67,6 +75,14 @@ class TestOptimizer(unittest.TestCase):
         out = opt.optimize(src, tgt)
         self.assertEqual(tuple(out.shape), (1, 3, 512, 512))
         self.assertEqual(vae.calls, 1 + 2)
+
+    def test_fp16_norm_does_not_overflow(self):
+        cfg = ShadeConfig(steps=1, optimizer="pgd", lr=0.1)
+        opt = LatentOptimizer(BigVAE(), FakeLPIPS(), cfg)
+        src = torch.zeros(1, 3, 512, 512).half()
+        tgt = torch.ones(1, 3, 512, 512).half()
+        out = opt.optimize(src, tgt)
+        self.assertTrue(torch.isfinite(out).all())
 
     def test_lpips_interval(self):
         vae = FakeVAE()

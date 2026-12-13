@@ -101,7 +101,9 @@ class GlazeAppOptimizer:
         cfg = self.config
         r_range, c_range, eot, long_width, square = self._geometry(source)
         gen = torch.Generator(device=source.device).manual_seed(int(cfg.seed or 0))
-        modifier = torch.randn(source.shape, generator=gen, device=source.device, dtype=source.dtype) * cfg.glaze_init_scale
+        # Float32 master: fp16 decoded-image norms can overflow even when the
+        # VAE forward pass itself is finite.
+        modifier = torch.randn(source.shape, generator=gen, device=source.device, dtype=torch.float32) * cfg.glaze_init_scale
         modifier.requires_grad_(True)
 
         for step in range(cfg.steps):
@@ -111,23 +113,24 @@ class GlazeAppOptimizer:
             for crop_i, crop_j in offsets:
                 seed = random.randrange(0, 10000)
                 src_rt = self._roundtrip(source, crop_i, crop_j, long_width, square, seed, no_grad=True)
-                adv_full = torch.clamp(modifier + source, -1.0, 1.0)
+                adv_full = torch.clamp(modifier.to(source.dtype) + source, -1.0, 1.0)
                 adv_in = adv_full
                 if full_size is not None:
                     adv_in = F.interpolate(adv_in, size=full_size, mode="bilinear", align_corners=False)
                     adv_in = F.interpolate(adv_in, size=source.shape[-2:], mode="bilinear", align_corners=False)
                 adv_rt = self._roundtrip(adv_in, crop_i, crop_j, long_width, square, seed, no_grad=False)
-                loss = -(adv_rt - src_rt).flatten(1).norm(dim=1).mean()
+                loss = -(adv_rt.float() - src_rt.float()).flatten(1).norm(dim=1).mean()
                 grad_sum = grad_sum + torch.autograd.grad(loss, modifier)[0].detach()
             grad_sum = grad_sum / max(1, eot)
 
-            adv_full = torch.clamp(modifier + source, -1.0, 1.0)
+            adv_full = torch.clamp(modifier.to(source.dtype) + source, -1.0, 1.0)
             lp = self.lpips_fn(adv_full, source)
             if isinstance(lp, (tuple, list)):
                 lp = lp[0]
-            lp = lp.mean()
+            lp = lp.float().mean()
             pen = torch.relu(lp - cfg.lpips_budget) * cfg.glaze_lpips_grad_scale
             lp_grad = torch.autograd.grad(pen, modifier)[0]
+            lp_grad = torch.nan_to_num(lp_grad, nan=0.0, posinf=0.0, neginf=0.0)
             lp_grad = torch.clamp(lp_grad, -cfg.glaze_lpips_grad_clip, cfg.glaze_lpips_grad_clip)
             total_grad = grad_sum + lp_grad.detach()
 
@@ -147,5 +150,5 @@ class GlazeAppOptimizer:
                 )
 
         with torch.no_grad():
-            out = torch.clamp(modifier + source, -1.0, 1.0)
+            out = torch.clamp(modifier.to(source.dtype) + source, -1.0, 1.0)
         return out

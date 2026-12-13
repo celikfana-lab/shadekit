@@ -180,9 +180,11 @@ class LatentOptimizer:
         opt_name = cfg.optimizer.lower()
         if opt_name not in ("pgd", "adam"):
             raise ValueError(f"unknown optimizer: {cfg.optimizer}")
-        # Adam state in fp16 is numerically unstable (eps underflows, moments
-        # overflow); keep a float32 master perturbation.
-        mod_dtype = torch.float32 if opt_name == "adam" else source.dtype
+        # Keep the master perturbation in float32 for BOTH optimisers.  The
+        # fp16 VAE can return a finite forward pass but a norm of the 4x64x64
+        # latent easily overflows fp16, and a raw fp16 PGD update can turn the
+        # whole loss non-finite on the first step (seen on T4).
+        mod_dtype = torch.float32
         modifier = torch.zeros_like(source, dtype=mod_dtype, requires_grad=True)
         budget = cfg.lpips_budget
         adam = None
@@ -210,15 +212,17 @@ class LatentOptimizer:
             adv_crops = torch.cat([self._crop(adv_for_latent, off) for off in offsets], dim=0)
             adv_lat = self._latent(adv_crops)
 
-            latent_loss = (adv_lat - tgt).flatten(1).norm(dim=1).mean()
+            # Norm in fp32: fp16 accumulation over 16k latent values overflows
+            # even when every individual latent is finite.
+            latent_loss = (adv_lat.float() - tgt.float()).flatten(1).norm(dim=1).mean()
             do_lpips = (i % max(1, cfg.lpips_every) == 0) or (i == cfg.steps - 1)
             lp_val = None
             if do_lpips:
                 lp = self.lpips_fn(adv_full, base)
                 if isinstance(lp, (tuple, list)):
                     lp = lp[0]
-                lp_val = lp.mean()
-                pen = torch.relu(lp - budget).sum() * cfg.penalty
+                lp_val = lp.float().mean()
+                pen = torch.relu(lp.float() - budget).sum() * cfg.penalty
             else:
                 pen = torch.zeros((), device=adv_full.device, dtype=adv_full.dtype)
             total = latent_loss + pen
@@ -244,6 +248,10 @@ class LatentOptimizer:
                     )
             else:
                 grad = torch.autograd.grad(total, modifier)[0]
+                if not torch.isfinite(grad).all():
+                    grad = torch.nan_to_num(grad, nan=0.0, posinf=0.0, neginf=0.0)
+                    if cfg.debug:
+                        print(f"step {i:4d} WARNING: non-finite gradient was zeroed")
                 with torch.no_grad():
                     modifier = (modifier - grad * step_size).clamp(
                         -budget * cfg.clamp_factor, budget * cfg.clamp_factor
