@@ -262,6 +262,8 @@ The UI gives you:
 - method switch: Glaze app/research or Nightshade app/paper
 - intensity, render quality, optimizer, steps, LPIPS budget, mask (where relevant)
 - optional auto concept/target
+- **Vary target each run**: randomizes the diffusion seed (on by default); turn
+  it off for reproducible targets
 - **See it think**: a live horizontal storyboard under the download button,
   with arrows (`image › image › image`), showing what the current mode is doing —
   diffusion denoising, target image, optimisation steps, then the final output.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import queue
+import random
 import time
 import traceback
 from contextlib import redirect_stdout
@@ -120,6 +121,7 @@ def launch(
     lr = W.FloatSlider(value=0.01, min=0.0001, max=0.2, step=0.001, description="Learning rate", readout_format=".3f")
     mask = W.Checkbox(value=False, description="Target mask")
     see_think = W.Checkbox(value=False, description="See it think (single image)")
+    vary_target = W.Checkbox(value=True, description="Vary target each run")
     debug = W.Checkbox(value=False, description="Debug logs")
     fast = W.Checkbox(value=False, description="Fast mode (approx.)")
     slicing = W.Checkbox(value=True, description="Memory slicing")
@@ -421,6 +423,8 @@ def launch(
                 lpips_every=2,
                 resize_roundtrip=False,
             )
+        if vary_target.value:
+            cfg = replace(cfg, seed=random.randrange(0, 2**31 - 1))
         return cfg
 
     def on_run(_):
@@ -643,7 +647,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, fast, slicing, slicing_help, debug, run, download, think_status, think_row, noise_box])
+    left = W.VBox([upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug, run, download, think_status, think_row, noise_box])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
