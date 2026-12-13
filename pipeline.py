@@ -31,6 +31,20 @@ class ShadeResult:
     visuals: dict[str, Image.Image] = field(default_factory=dict)
 
 
+def _diffusion_callback(progress):
+    if progress is None:
+        return None
+
+    def cb(step, total, image):
+        progress({
+            "phase": "diffusion",
+            "title": f"Diffusion denoising — step {step} of {total}",
+            "image": image,
+        })
+
+    return cb
+
+
 def _step_callback(progress, label: str):
     if progress is None:
         return None
@@ -179,6 +193,7 @@ class ShadePipeline:
             steps=cfg.target_steps,
             strength=cfg.target_strength,
             seed=cfg.seed,
+            on_diffusion_step=_diffusion_callback(progress),
         )
         target_img = target_img.resize(small.size, Image.Resampling.BILINEAR)
         if progress:
@@ -264,6 +279,7 @@ class ShadePipeline:
             steps=self.config.target_steps,
             strength=self.config.target_strength,
             seed=self.config.seed,
+            on_diffusion_step=_diffusion_callback(progress),
         )
         target_img = target_img.resize(small.size, Image.Resampling.BILINEAR)
         if progress:

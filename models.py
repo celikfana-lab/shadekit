@@ -214,6 +214,7 @@ def make_target(
     strength: float = 0.8,
     guidance: float = 7.5,
     seed: int = 0,
+    on_diffusion_step=None,
 ) -> Image.Image:
     """Generate the target image.
 
@@ -221,6 +222,33 @@ def make_target(
     app's source-conditioned target at ``strength=0.8``.
     """
     generator = torch.Generator(device=pipe.device).manual_seed(seed)
+    callback = None
+    callback_kwargs = {}
+    if on_diffusion_step is not None:
+        total_steps = steps if mode == "txt2img" else max(1, int(round(steps * strength)))
+        every = max(1, total_steps // 6)
+
+        def callback(pipe_obj, step_index, timestep, kwargs):
+            if (step_index % every == 0) or (step_index == steps - 1):
+                latents = kwargs.get("latents")
+                if latents is not None:
+                    try:
+                        vae = pipe_obj.vae
+                        factor = float(getattr(vae.config, "scaling_factor", 0.18215))
+                        with torch.no_grad():
+                            sample = vae.decode(latents / factor).sample
+                        sample = sample[0].float().clamp(-1, 1)
+                        arr = ((sample + 1.0) * 127.5).round().to(torch.uint8)
+                        arr = arr.permute(1, 2, 0).cpu().numpy()
+                        on_diffusion_step(step_index + 1, total_steps, Image.fromarray(arr))
+                    except Exception:
+                        pass
+            return kwargs
+
+        callback_kwargs = {
+            "callback_on_step_end": callback,
+            "callback_on_step_end_tensor_inputs": ["latents"],
+        }
     if mode == "txt2img":
         return pipe(
             prompt=prompt,
@@ -229,6 +257,7 @@ def make_target(
             height=size,
             width=size,
             generator=generator,
+            **callback_kwargs,
         ).images[0]
     if mode != "img2img":
         raise ValueError(f"unknown target mode: {mode}")
@@ -243,6 +272,7 @@ def make_target(
         num_inference_steps=steps,
         guidance_scale=guidance,
         generator=generator,
+        **callback_kwargs,
     ).images[0]
     return out.crop((0, 0, w, h)).resize(source.size, Image.Resampling.BILINEAR)
 

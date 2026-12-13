@@ -45,7 +45,7 @@ design; see [docs/glaze-app-vs-research.md](docs/glaze-app-vs-research.md).
 
 ## Methods at a glance
 
-> **Status:** v0.2.0, 36 CPU tests passing. Glaze app mode is a clean-room
+> **Status:** v0.2.0, 37 CPU tests passing. Glaze app mode is a clean-room
 > reimplementation, not a byte-identical port. Real T4/P100/Colab execution is
 > still unverified. See [Limitations](#limitations-and-known-gaps).
 
@@ -239,9 +239,9 @@ The UI gives you:
 - method switch: Glaze app/research or Nightshade app/paper
 - intensity, render quality, optimizer, steps, LPIPS budget, mask (where relevant)
 - optional auto concept/target
-- **See it think**: a live, plain-language gallery that shows what the current
-  mode is doing — "generating the target/style image", then optimisation steps
-  with the working image, then the final protected output
+- **See it think**: a live horizontal storyboard with arrows (`image › image ›
+  image`) showing what the current mode is doing — diffusion denoising, target
+  image, optimisation steps, then the final protected output
 - a live elapsed timer and total shading time
 - **Bulk ZIP** tab: upload a ZIP of your art, watch the image progress bar (
   `3 / 40 images`), download a new ZIP
@@ -441,7 +441,7 @@ python -m unittest discover -s shadekit/tests -v
 ```
 
 The tests use fake VAE/LPIPS/scheduler objects so they run on CPU without
-SD-1.5. There are 36 tests covering shapes, target-latent caching, EOT batching,
+SD-1.5. There are 37 tests covering shapes, target-latent caching, EOT batching,
 mask fallbacks, EXIF/ALT, Nightshade and Glaze presets, Adam, the Glaze app
 round-trip budget, both Glaze pipeline branches, the CLIP rank rule, 178×512
 embeddings, and asset ingest.

@@ -128,7 +128,11 @@ def launch(
     before = W.Image(width=320)
     after = W.Image(width=320)
     preview = W.HBox([W.VBox([W.HTML("<b>Original</b>"), before]), W.VBox([W.HTML("<b>Protected</b>"), after])])
-    think_out = W.Output()
+    think_status = W.HTML("")
+    think_row = W.HBox(
+        [],
+        layout=W.Layout(width="100%", overflow="auto", flex_flow="row nowrap"),
+    )
 
 
     zip_upload = W.FileUpload(accept=".zip", multiple=False, description="Upload ZIP")
@@ -215,27 +219,42 @@ def launch(
     def png_bytes(path):
         return pil_png_bytes(Image.open(path))
 
+    def add_card(title, image):
+        card = W.VBox(
+            [
+                W.Image(value=pil_png_bytes(image), width=160),
+                W.HTML(f"<div style='font-size:11px;color:#333;width:160px;line-height:1.2'>{title}</div>"),
+            ],
+            layout=W.Layout(width="180px", flex="0 0 auto"),
+        )
+        children = list(think_row.children)
+        if children:
+            children.append(
+                W.HTML(
+                    "<div style='font-size:30px;color:#8b98aa;padding:0 1px;"
+                    "align-self:center;line-height:1'>›</div>",
+                    layout=W.Layout(width="22px", flex="0 0 auto"),
+                )
+            )
+        children.append(card)
+        think_row.children = tuple(children[-18:])
+
     def show_think(visuals):
-        with think_out:
-            think_out.clear_output()
-        while not events.empty():
-            try:
-                events.get_nowait()
-            except queue.Empty:
-                break
-            for title, image in visuals.items():
-                display(W.HTML(f"<div style='margin:10px 0 4px;color:#333'><b>{title}</b></div>"))
-                display(W.Image(value=pil_png_bytes(image), width=340))
+        think_status.value = ""
+        think_row.children = ()
+        for title, image in visuals.items():
+            add_card(title, image)
 
     def render_event(event):
-        with think_out:
-            text = event.get("text")
-            title = event.get("title")
-            if text:
-                display(W.HTML(f"<div style='margin:8px 0;color:#333'><b>{text}</b></div>"))
-            if title and event.get("image") is not None:
-                display(W.HTML(f"<div style='margin:10px 0 4px;color:#333'><b>{title}</b></div>"))
-                display(W.Image(value=pil_png_bytes(event["image"]), width=340))
+        text = event.get("text")
+        title = event.get("title")
+        if text:
+            think_status.value = (
+                "<div style='margin:8px 0;padding:8px 10px;background:#eef3ff;"
+                "border-left:4px solid #4d6bfe;color:#222'><b>" + text + "</b></div>"
+            )
+        if title and event.get("image") is not None:
+            add_card(title, event["image"])
 
     def drain_events():
         while True:
@@ -365,8 +384,8 @@ def launch(
         total.value = ""
         with out:
             out.clear_output()
-        with think_out:
-            think_out.clear_output()
+        think_status.value = ""
+        think_row.children = ()
         while not events.empty():
             try:
                 events.get_nowait()
@@ -575,7 +594,7 @@ def launch(
     download.on_click(on_download)
 
     left = W.VBox([upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, fast, slicing, slicing_help, debug, run, download])
-    right = W.VBox([status, elapsed, total, preview, think_out, out])
+    right = W.VBox([status, elapsed, total, preview, think_status, think_row, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
     tabs = W.Tab(children=[single_tab, bulk_tab])
