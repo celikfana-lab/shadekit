@@ -243,6 +243,11 @@ loads only the SD-2.1 VAE, scheduler and LPIPS (roughly 1 GB), while Nightshade
 and Glaze research load SD-1.5 (~4 GB) and optionally BLIP/CLIP (~1.6 GB).
 Warnings about `torchao`, `torch_dtype`, `pretrained`, or HF auth are harmless.
 
+The UI opens in **Easy mode (research only)**: upload, choose
+“protect my style” or “protect a concept”, choose Quick/Balanced/Strong, and
+press the button. All technical controls are hidden. Switch Easy mode off for
+the advanced controls and the App-mode warnings.
+
 The UI has a **Method** switch:
 
 - **Glaze 2.2 app** — untargeted VAE round-trip, sign-PGD, no target. Only the

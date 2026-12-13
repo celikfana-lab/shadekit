@@ -66,6 +66,33 @@ def launch(
         "Keep the tab open while it downloads."
         "</div>"
     )
+    easy_mode = W.Checkbox(value=True, description="Easy mode (research only)")
+    easy_help = W.HTML(
+        "<div style='background:#eef7ee;border-left:5px solid #2e8b57;padding:10px 12px;"
+        "border-radius:6px;color:#163b24;margin:8px 0'>"
+        "<b>No settings to learn.</b><br>"
+        "1. Upload your artwork.<br>"
+        "2. Choose what you want to protect.<br>"
+        "3. Pick how much time to spend.<br>"
+        "4. Click <b>Protect my art</b>.<br>"
+        "Easy mode uses only the research methods; the official-app recipes "
+        "are available in Advanced mode."
+        "</div>"
+    )
+    goal = W.Dropdown(
+        options=[
+            ("Protect my art style (recommended)", "glaze-research"),
+            ("Protect against a copied concept", "nightshade-paper"),
+        ],
+        value="glaze-research",
+        description="Goal",
+    )
+    easy_strength = W.Dropdown(
+        options=[("Quick test (fastest)", "quick"), ("Balanced (recommended)", "balanced"), ("Stronger (slowest)", "strong")],
+        value="balanced",
+        description="Strength",
+    )
+
     upload = W.FileUpload(accept="image/*", multiple=False, description="Upload art")
     target = W.Text(value="cat", description="Target concept")
     source = W.Text(value="", description="Source tag (optional)")
@@ -82,7 +109,7 @@ def launch(
             ("Nightshade app (PGD, img2img)", "nightshade-app"),
             ("Nightshade paper (Adam, txt2img)", "nightshade-paper"),
         ],
-        value="glaze-app",
+        value="glaze-research",
         description="Method",
     )
     method_note = W.HTML(
@@ -227,9 +254,47 @@ def launch(
             mask.value = True
             optimizer.disabled = False
 
+    def apply_easy_visibility(*_):
+        easy = easy_mode.value
+        advanced = [
+            method, method_note, app_warning, target, source, auto, label_note,
+            preset, rq, optimizer, target_mode, steps, budget, lr, mask,
+            see_think, vary_target, fast, slicing, slicing_help, debug,
+            think_status, think_row, noise_box,
+        ]
+        for widget in advanced:
+            widget.layout.display = "none" if easy else ""
+        for widget in (easy_help, goal, easy_strength):
+            widget.layout.display = "" if easy else "none"
+        if easy:
+            method.value = goal.value
+            if method.value == "nightshade-paper":
+                auto.value = True
+            app_warning.layout.display = "none"
+        else:
+            on_see_think()
+
+    def on_goal(change=None):
+        if easy_mode.value:
+            method.value = goal.value
+            if goal.value == "nightshade-paper":
+                auto.value = True
+
+    def on_see_think(change=None):
+        if see_think.value:
+            think_status.layout.display = ""
+            think_row.layout.display = ""
+        else:
+            think_status.layout.display = "none"
+            think_row.layout.display = "none"
+            noise_box.layout.display = "none"
+
     preset.observe(apply_app_defaults, names="value")
     rq.observe(apply_app_defaults, names="value")
     method.observe(on_method, names="value")
+    easy_mode.observe(apply_easy_visibility, names="value")
+    goal.observe(on_goal, names="value")
+    see_think.observe(on_see_think, names="value")
 
     def pil_png_bytes(image):
         buf = io.BytesIO()
@@ -423,6 +488,9 @@ def launch(
                 lpips_every=2,
                 resize_roundtrip=False,
             )
+        if easy_mode.value:
+            easy_steps = {"quick": 50, "balanced": 150, "strong": 500}[easy_strength.value]
+            cfg = replace(cfg, steps=easy_steps)
         if vary_target.value:
             cfg = replace(cfg, seed=random.randrange(0, 2**31 - 1))
         return cfg
@@ -450,9 +518,12 @@ def launch(
             if path is None:
                 raise ValueError("upload an image first")
             glaze_app = method.value == "glaze-app"
-            use_auto = bool(auto.value) and not glaze_app
+            easy = easy_mode.value
+            use_auto = (not glaze_app) and (bool(auto.value) or (easy and method.value == "nightshade-paper"))
+            if easy and method.value == "glaze-research":
+                target.value = random.choice(glaze_research_config().glaze_style_candidates)
             if not use_auto and not glaze_app and not target.value.strip():
-                raise ValueError("set a target concept/style, or enable auto")
+                raise ValueError("upload an image and choose a protection goal first")
             ensure_models(use_auto)
             cfg = build_config()
             out_path = Path("outputs") / f"{path.stem}-{method.value}-{int(time.time())}.png"
@@ -555,9 +626,12 @@ def launch(
             if zip_path is None:
                 raise ValueError("upload a ZIP first")
             glaze_app = method.value == "glaze-app"
-            use_auto = bool(auto.value) and not glaze_app
+            easy = easy_mode.value
+            use_auto = (not glaze_app) and (bool(auto.value) or (easy and method.value == "nightshade-paper"))
+            if easy and method.value == "glaze-research":
+                target.value = random.choice(glaze_research_config().glaze_style_candidates)
             if not use_auto and not glaze_app and not target.value.strip():
-                raise ValueError("set a target concept/style, or enable auto")
+                raise ValueError("upload an image and choose a protection goal first")
             ensure_models(use_auto)
             cfg = build_config()
             out_path = Path("outputs") / f"batch-{method.value}-{int(time.time())}.zip"
@@ -647,7 +721,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug, run, download, think_status, think_row, noise_box])
+    left = W.VBox([easy_mode, easy_help, goal, easy_strength, upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug, run, download, think_status, think_row, noise_box])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
@@ -656,3 +730,5 @@ def launch(
     tabs.set_title(1, "Bulk ZIP")
     display(title, log_box, tabs)
     on_method()
+    apply_easy_visibility()
+    on_see_think()
