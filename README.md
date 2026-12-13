@@ -245,8 +245,9 @@ Warnings about `torchao`, `torch_dtype`, `pretrained`, or HF auth are harmless.
 
 The UI opens in **Easy mode (research only)**: upload, choose
 “protect my style” or “protect a concept”, choose Quick/Balanced/Strong, and
-press the button. All technical controls are hidden. Switch Easy mode off for
-the advanced controls and the App-mode warnings.
+press the button. All technical controls are hidden. It shows the random
+concept/style it will use and explains why in plain language. Switch Easy mode
+off for the advanced controls and the App-mode warnings.
 
 The UI has a **Method** switch:
 

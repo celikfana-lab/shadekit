@@ -92,6 +92,7 @@ def launch(
         value="balanced",
         description="Strength",
     )
+    easy_plan = W.HTML("")
 
     upload = W.FileUpload(accept="image/*", multiple=False, description="Upload art")
     target = W.Text(value="cat", description="Target concept")
@@ -254,6 +255,34 @@ def launch(
             mask.value = True
             optimizer.disabled = False
 
+    def refresh_easy_plan(*_):
+        if not easy_mode.value:
+            return
+        if method.value == "nightshade-paper":
+            concept = random.choice(ShadeConfig().target_candidates)
+            target.value = concept
+            easy_plan.value = (
+                "<div style='background:#fff8e6;border-left:5px solid #d99b00;"
+                "padding:10px 12px;border-radius:6px;color:#4a3300;margin:8px 0'>"
+                f"<b>Your artwork will be paired with the concept “{concept}”.</b><br>"
+                "This is a deliberate mismatch: the model learns the wrong idea from "
+                "your image, so later copies drift away from your style. "
+                "The concept is random to avoid a fixed, easy-to-remove pattern."
+                "</div>"
+            )
+        elif method.value == "glaze-research":
+            style = random.choice(glaze_research_config().glaze_style_candidates)
+            target.value = style
+            easy_plan.value = (
+                "<div style='background:#eef7ee;border-left:5px solid #2e8b57;"
+                "padding:10px 12px;border-radius:6px;color:#163b24;margin:8px 0'>"
+                f"<b>Your artwork will be nudged toward a different style: “{style}”.</b><br>"
+                "Think of it as teaching the model the wrong art style. If someone "
+                "trains on your image, the imitation should drift toward this target "
+                "instead of matching your real work. The style is random each run."
+                "</div>"
+            )
+
     def apply_easy_visibility(*_):
         easy = easy_mode.value
         advanced = [
@@ -264,13 +293,14 @@ def launch(
         ]
         for widget in advanced:
             widget.layout.display = "none" if easy else ""
-        for widget in (easy_help, goal, easy_strength):
+        for widget in (easy_help, goal, easy_strength, easy_plan):
             widget.layout.display = "" if easy else "none"
         if easy:
             method.value = goal.value
             if method.value == "nightshade-paper":
                 auto.value = True
             app_warning.layout.display = "none"
+            refresh_easy_plan()
         else:
             on_see_think()
 
@@ -279,6 +309,7 @@ def launch(
             method.value = goal.value
             if goal.value == "nightshade-paper":
                 auto.value = True
+            refresh_easy_plan()
 
     def on_see_think(change=None):
         if see_think.value:
@@ -519,9 +550,9 @@ def launch(
                 raise ValueError("upload an image first")
             glaze_app = method.value == "glaze-app"
             easy = easy_mode.value
-            use_auto = (not glaze_app) and (bool(auto.value) or (easy and method.value == "nightshade-paper"))
-            if easy and method.value == "glaze-research":
-                target.value = random.choice(glaze_research_config().glaze_style_candidates)
+            use_auto = (not glaze_app) and bool(auto.value)
+            if easy:
+                refresh_easy_plan()
             if not use_auto and not glaze_app and not target.value.strip():
                 raise ValueError("upload an image and choose a protection goal first")
             ensure_models(use_auto)
@@ -627,9 +658,9 @@ def launch(
                 raise ValueError("upload a ZIP first")
             glaze_app = method.value == "glaze-app"
             easy = easy_mode.value
-            use_auto = (not glaze_app) and (bool(auto.value) or (easy and method.value == "nightshade-paper"))
-            if easy and method.value == "glaze-research":
-                target.value = random.choice(glaze_research_config().glaze_style_candidates)
+            use_auto = (not glaze_app) and bool(auto.value)
+            if easy:
+                refresh_easy_plan()
             if not use_auto and not glaze_app and not target.value.strip():
                 raise ValueError("upload an image and choose a protection goal first")
             ensure_models(use_auto)
@@ -721,7 +752,7 @@ def launch(
     run.on_click(on_run)
     download.on_click(on_download)
 
-    left = W.VBox([easy_mode, easy_help, goal, easy_strength, upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug, run, download, think_status, think_row, noise_box])
+    left = W.VBox([easy_mode, easy_help, goal, easy_strength, easy_plan, upload, target, source, auto, label_note, method, method_note, app_warning, preset, rq, optimizer, target_mode, steps, budget, lr, mask, see_think, vary_target, fast, slicing, slicing_help, debug, run, download, think_status, think_row, noise_box])
     right = W.VBox([status, elapsed, total, preview, out])
     single_tab = W.HBox([left, right])
     bulk_tab = W.VBox([zip_upload, bulk_run, bulk_progress, bulk_count, bulk_timer, bulk_status, bulk_download, bulk_out])
