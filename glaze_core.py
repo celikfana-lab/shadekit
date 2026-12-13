@@ -7,7 +7,7 @@ import torch
 import torch.nn.functional as F
 
 from .config import ShadeConfig
-from .tpu import make_generator
+from .tpu import is_tpu, make_generator
 
 
 class GlazeAppOptimizer:
@@ -136,8 +136,9 @@ class GlazeAppOptimizer:
             lp_grad = torch.clamp(lp_grad, -cfg.glaze_lpips_grad_clip, cfg.glaze_lpips_grad_clip)
             total_grad = grad_sum + lp_grad.detach()
 
-            if not torch.isfinite(total_grad).all():
-                raise RuntimeError("Glaze optimisation diverged (non-finite gradient); try a lower lr")
+            if (not is_tpu(self.device)) or (step % 25 == 0):
+                if not torch.isfinite(total_grad).all():
+                    raise RuntimeError("Glaze optimisation diverged (non-finite gradient); try a lower lr")
             with torch.no_grad():
                 modifier = (modifier - torch.sign(total_grad) * step_size).clamp(
                     -cfg.lpips_budget,
@@ -151,10 +152,13 @@ class GlazeAppOptimizer:
                 on_step(step + 1, cfg.steps, preview)
 
             if cfg.debug and (step % max(1, cfg.log_every or 1) == 0 or step == cfg.steps - 1):
-                print(
-                    f"glaze-app step {step:4d} lpips={lp.item():.4f} "
-                    f"budget={cfg.lpips_budget:.4f} mod=[{modifier.min().item():.4f},{modifier.max().item():.4f}]"
-                )
+                if is_tpu(self.device):
+                    print(f"glaze-app step {step:4d} (TPU: values omitted to avoid host sync)")
+                else:
+                    print(
+                        f"glaze-app step {step:4d} lpips={lp.item():.4f} "
+                        f"budget={cfg.lpips_budget:.4f} mod=[{modifier.min().item():.4f},{modifier.max().item():.4f}]"
+                    )
 
         with torch.no_grad():
             out = torch.clamp(modifier.to(source.dtype) + source, -1.0, 1.0)

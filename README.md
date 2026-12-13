@@ -218,7 +218,8 @@ launch(device="tpu", dtype="bfloat16")
 ```
 
 TorchTPU registers a real `"tpu"` device; do not use XLA-specific APIs. Use
-`bfloat16`, keep shapes stable, and expect the first step to compile. Details:
+`bfloat16`, keep shapes stable, and expect the first step to compile. On TPU,
+turn off **Debug logs** and **See it think** — both force host syncs. Details:
 [docs/tpu-v5e.md](docs/tpu-v5e.md).
 
 ## Colab UI

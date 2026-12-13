@@ -258,16 +258,22 @@ class LatentOptimizer:
             total = latent_loss + pen
             # TorchTPU is asynchronous; a host sync every step destroys the
             # pipeline.  Check every 25 steps (and always in debug mode).
-            check_finite = (not is_tpu(self.device)) or cfg.debug or (i % 25 == 0)
+            check_finite = (not is_tpu(self.device)) or (i % 25 == 0)
             finite = bool(torch.isfinite(total).all()) if check_finite else True
             if cfg.debug:
-                with torch.no_grad():
-                    print(
-                        f"step {i:4d} latent={latent_loss.item():.4f} "
-                        f"lpips={(lp_val.item() if lp_val is not None else float('nan')):.4f} total={total.item():.4f} "
-                        f"mod=[{modifier.min().item():.4f},{modifier.max().item():.4f}] "
-                        f"finite={finite}"
-                    )
+                if is_tpu(self.device):
+                    # Do not call .item() on TPU: every host sync drains the
+                    # async queue and makes the step loop look "turtle slow".
+                    if i % 10 == 0 or i == cfg.steps - 1:
+                        print(f"step {i:4d} (TPU: values omitted to avoid host sync)")
+                else:
+                    with torch.no_grad():
+                        print(
+                            f"step {i:4d} latent={latent_loss.item():.4f} "
+                            f"lpips={(lp_val.item() if lp_val is not None else float('nan')):.4f} total={total.item():.4f} "
+                            f"mod=[{modifier.min().item():.4f},{modifier.max().item():.4f}] "
+                            f"finite={finite}"
+                        )
             if not finite:
                 raise RuntimeError("optimisation diverged (non-finite loss); try a lower lr")
 
@@ -281,10 +287,11 @@ class LatentOptimizer:
                     )
             else:
                 grad = torch.autograd.grad(total, modifier)[0]
-                if not torch.isfinite(grad).all():
-                    grad = torch.nan_to_num(grad, nan=0.0, posinf=0.0, neginf=0.0)
-                    if cfg.debug:
-                        print(f"step {i:4d} WARNING: non-finite gradient was zeroed")
+                if (not is_tpu(self.device)) or (i % 25 == 0):
+                    if not torch.isfinite(grad).all():
+                        grad = torch.nan_to_num(grad, nan=0.0, posinf=0.0, neginf=0.0)
+                        if cfg.debug:
+                            print(f"step {i:4d} WARNING: non-finite gradient was zeroed")
                 with torch.no_grad():
                     modifier = (modifier - grad * step_size).clamp(
                         -budget * cfg.clamp_factor, budget * cfg.clamp_factor

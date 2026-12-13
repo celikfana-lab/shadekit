@@ -63,6 +63,9 @@ launch(device="tpu", dtype="bfloat16")
 
 ## Performance notes
 
+- **Turn off Debug logs and See it think.** Any `.item()`, image preview, or
+  finite-value check forces a host sync and drains the TPU queue. A single
+  debug print per step can dominate the runtime.
 - Use `bfloat16`; it is the natural TPU format.
 - TorchTPU compiles per input shape. Keep the same image size and settings
   between steps.
@@ -70,6 +73,10 @@ launch(device="tpu", dtype="bfloat16")
   shapes and can trigger recompilation. Consider `--fast` (which disables it) or
   fixed-size preprocessing for throughput.
 - Do not enable XLA-specific flags. TorchTPU handles execution natively.
+- TorchTPU may report that the UNet's `scaled_dot_product_attention` cannot use
+  its flash path because the head dimension is 160 (SD-1.5's 1280-channel
+  level). That is a TorchTPU/model limit, not a setting you can fix from
+  `shadekit`; it falls back to a slower attention path.
 - For profiling, see Google's XProf/TorchTPU guide:
   https://docs.cloud.google.com/tpu/docs/pytorch-xla-performance-profiling-tpu-vm
   and the TorchTPU profiling page.
